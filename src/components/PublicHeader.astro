@@ -1,0 +1,23 @@
+---
+import Brand from './Brand.astro';
+
+interface Props {
+	active?: 'explore' | 'providers';
+}
+
+const { active } = Astro.props;
+---
+
+<header class="public-header">
+	<div class="public-header__inner">
+		<Brand />
+		<nav class="public-nav" aria-label="Navegación principal">
+			<a class:list={['nav-link', { 'nav-link--active': active === 'explore' }]} href="/explorar/">Explorar servicios</a>
+			<a class:list={['nav-link', { 'nav-link--active': active === 'providers' }]} href="/registro/?role=provider">Ofrecer servicios</a>
+		</nav>
+		<div class="public-header__actions">
+			<a class="button button--quiet button--small" href="/login/">Ingresar</a>
+			<a class="button button--primary button--small" href="/registro/">Crear cuenta <span aria-hidden="true">↗</span></a>
+		</div>
+	</div>
+</header>

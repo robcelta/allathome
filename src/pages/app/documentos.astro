@@ -1,0 +1,255 @@
+---
+import AppSidebar from '../../components/AppSidebar.astro';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+---
+
+<BaseLayout title="Mis documentos" description="Certificaciones, referencias y documentos de tu perfil profesional.">
+	<main class="app-shell" data-documents-root>
+		<AppSidebar active="documents" />
+		<section class="app-main">
+			<div class="app-topbar">
+				<a class="mobile-brand" href="/app/"><span class="brand__mark" aria-hidden="true"><img src="/assets/allathome-logo.png" alt="" /></span><strong>allathome</strong></a>
+				<div class="app-topbar__right"><div class="mode-switch" data-mode-switch hidden></div><span class="account-chip"><span class="account-chip__dot"></span><span data-account-label>Cuenta conectada</span></span><button class="button button--quiet button--small" type="button" data-signout>Salir</button></div>
+			</div>
+			<div class="tariffs-content" data-documents-content hidden>
+				<header class="requests-heading"><div><span class="eyebrow">ESPACIO DE PROFESIONAL</span><h1>Mis documentos</h1><p>Cuantos más documentos tengas, más confianza transmite tu perfil. Las certificaciones son obligatorias para electricistas, gasistas y veterinarios.</p></div></header>
+
+				<form class="dashboard-card" data-document-form novalidate>
+					<span class="eyebrow">AÑADIR DOCUMENTO</span>
+					<div class="settings-grid">
+						<label class="field"><span>Tipo</span><select name="kind" required><option value="certification">Certificación o matrícula</option><option value="reference">Referencia</option><option value="other">Otro documento</option></select></label>
+						<label class="field"><span>Título</span><input name="title" type="text" required maxlength="120" placeholder="Ej. Matrícula de gasista" /></label>
+						<label class="field"><span>Archivo <span data-file-required aria-hidden="true">*</span></span><input name="file" type="file" accept="image/jpeg,image/png,application/pdf" /></label>
+					</div>
+					<label class="field" style="margin-top:14px"><span>Notas (opcional)</span><input name="notes" type="text" maxlength="300" placeholder="Ej. Nombre y contacto de quien te recomienda" /></label>
+					<p class="field-help">PDF, JPG o PNG; máximo 10 MB. Los archivos se guardan en un espacio privado.</p>
+					<p class="form-message" data-document-message role="status" aria-live="polite"></p>
+					<div class="onboarding-form__actions"><button class="button button--primary" type="submit" data-document-submit>Guardar documento</button></div>
+				</form>
+
+				<section class="dashboard-card">
+					<span class="eyebrow">DOCUMENTOS GUARDADOS</span>
+					<div class="request-list" data-document-list></div>
+					<p class="field-help" data-document-empty hidden>Aún no has añadido documentos.</p>
+				</section>
+			</div>
+			<div class="app-state-message" data-documents-state role="status" aria-live="polite">Verificando tu sesión…</div>
+		</section>
+	</main>
+</BaseLayout>
+
+<script>
+	import { getSupabaseClient } from '../../lib/supabase';
+	import { getDemoUser, signOutDemo } from '../../lib/demo-auth';
+	import { initModeSwitch, modeLabels, resolveActiveMode, type AppMode } from '../../lib/roles';
+
+	type Credential = { id: string; kind: string; title: string; notes: string | null; file_path: string | null; verified: boolean };
+	const kindLabels: Record<string, string> = { certification: 'Certificación', reference: 'Referencia', other: 'Otro' };
+	const ALLOWED = ['application/pdf', 'image/jpeg', 'image/png'];
+
+	const client = getSupabaseClient();
+	const demoUser = import.meta.env.DEV ? getDemoUser() : null;
+	const content = document.querySelector<HTMLElement>('[data-documents-content]');
+	const state = document.querySelector<HTMLElement>('[data-documents-state]');
+	const form = document.querySelector<HTMLFormElement>('[data-document-form]');
+	const message = document.querySelector<HTMLElement>('[data-document-message]');
+	const list = document.querySelector<HTMLElement>('[data-document-list]');
+	const empty = document.querySelector<HTMLElement>('[data-document-empty]');
+	let userId = '';
+	let usingDemo = false;
+	let credentials: Credential[] = [];
+
+	function say(text: string, isError = false) {
+		if (!message) return;
+		message.textContent = text;
+		message.className = isError ? 'form-message form-message--error' : 'form-message form-message--success';
+	}
+
+	function render() {
+		if (!list || !empty) return;
+		list.replaceChildren();
+		empty.hidden = credentials.length > 0;
+		for (const item of credentials) {
+			const card = document.createElement('article');
+			card.className = 'request-card';
+			const top = document.createElement('div');
+			top.className = 'request-card__top';
+			const heading = document.createElement('div');
+			const kind = document.createElement('span');
+			kind.className = 'provider-card__service';
+			kind.textContent = kindLabels[item.kind] ?? 'Documento';
+			const title = document.createElement('h2');
+			title.textContent = item.title;
+			heading.append(kind, title);
+			const status = document.createElement('span');
+			status.className = `status-pill ${item.verified ? '' : 'status-pill--pending'}`;
+			status.textContent = item.verified ? 'Verificado' : 'En revisión';
+			top.append(heading, status);
+			card.append(top);
+			if (item.notes) {
+				const notes = document.createElement('p');
+				notes.className = 'request-card__description';
+				notes.textContent = item.notes;
+				card.append(notes);
+			}
+			const actions = document.createElement('div');
+			actions.className = 'request-card__actions';
+			if (item.file_path && !usingDemo) {
+				const view = document.createElement('button');
+				view.type = 'button';
+				view.className = 'button button--quiet button--small';
+				view.textContent = 'Ver archivo';
+				view.dataset.action = 'view';
+				view.dataset.id = item.id;
+				actions.append(view);
+			}
+			const remove = document.createElement('button');
+			remove.type = 'button';
+			remove.className = 'button button--quiet button--small';
+			remove.textContent = 'Eliminar';
+			remove.dataset.action = 'delete';
+			remove.dataset.id = item.id;
+			actions.append(remove);
+			card.append(actions);
+			list.append(card);
+		}
+	}
+
+	async function load() {
+		if (usingDemo) {
+			try { credentials = JSON.parse(localStorage.getItem(`allathome:demo-docs:${userId}`) ?? '[]'); } catch { credentials = []; }
+			return;
+		}
+		if (!client) return;
+		const { data, error } = await client.from('provider_credentials')
+			.select('id, kind, title, notes, file_path, verified').eq('user_id', userId).order('created_at', { ascending: false });
+		if (error) throw error;
+		credentials = data ?? [];
+	}
+
+	const kindSelect = form?.elements.namedItem('kind') as HTMLSelectElement | null;
+	function syncFileRequired() {
+		const fileInput = form?.elements.namedItem('file') as HTMLInputElement | null;
+		const required = kindSelect?.value === 'certification';
+		if (fileInput) fileInput.required = required && !usingDemo;
+		const mark = document.querySelector<HTMLElement>('[data-file-required]');
+		if (mark) mark.hidden = !required;
+	}
+	kindSelect?.addEventListener('change', syncFileRequired);
+
+	form?.addEventListener('submit', async (event) => {
+		event.preventDefault();
+		if (!form || !form.reportValidity()) return;
+		const values = new FormData(form);
+		const kind = String(values.get('kind'));
+		const title = String(values.get('title') ?? '').trim();
+		const notes = String(values.get('notes') ?? '').trim() || null;
+		const file = values.get('file');
+		const submit = form.querySelector<HTMLButtonElement>('[data-document-submit]');
+		if (submit) submit.disabled = true;
+		say('');
+		let uploaded: string | null = null;
+		try {
+			if (usingDemo) {
+				credentials = [{ id: crypto.randomUUID(), kind, title, notes, file_path: null, verified: false }, ...credentials];
+				localStorage.setItem(`allathome:demo-docs:${userId}`, JSON.stringify(credentials));
+			} else if (client) {
+				let filePath: string | null = null;
+				if (file instanceof File && file.size > 0) {
+					if (!ALLOWED.includes(file.type)) throw new Error('El archivo debe ser PDF, JPG o PNG.');
+					if (file.size > 10 * 1024 * 1024) throw new Error('El archivo no puede superar 10 MB.');
+					const extension = file.name.split('.').pop()?.toLowerCase() || 'bin';
+					filePath = `${userId}/credentials/${crypto.randomUUID()}.${extension}`;
+					const { error: uploadError } = await client.storage.from('provider-documents').upload(filePath, file, { contentType: file.type, upsert: false });
+					if (uploadError) throw uploadError;
+					uploaded = filePath;
+				}
+				const { error } = await client.from('provider_credentials').insert({ user_id: userId, kind, title, notes, file_path: filePath });
+				if (error) throw error;
+				await load();
+			}
+			form.reset();
+			syncFileRequired();
+			render();
+			say('Documento guardado. Lo revisaremos pronto.');
+		} catch (error) {
+			if (uploaded && client) await client.storage.from('provider-documents').remove([uploaded]);
+			say(error instanceof Error && /PDF|MB/.test(error.message) ? error.message : 'No pudimos guardar el documento. Inténtalo de nuevo.', true);
+		} finally {
+			if (submit) submit.disabled = false;
+		}
+	});
+
+	list?.addEventListener('click', async (event) => {
+		const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-action]');
+		if (!button) return;
+		const item = credentials.find((entry) => entry.id === button.dataset.id);
+		if (!item) return;
+		if (button.dataset.action === 'view' && client && item.file_path) {
+			const { data, error } = await client.storage.from('provider-documents').createSignedUrl(item.file_path, 60);
+			if (error || !data) { say('No pudimos abrir el archivo.', true); return; }
+			window.open(data.signedUrl, '_blank', 'noopener');
+		}
+		if (button.dataset.action === 'delete') {
+			if (!window.confirm('¿Eliminar este documento?')) return;
+			try {
+				if (usingDemo) {
+					credentials = credentials.filter((entry) => entry.id !== item.id);
+					localStorage.setItem(`allathome:demo-docs:${userId}`, JSON.stringify(credentials));
+				} else if (client) {
+					const { error } = await client.from('provider_credentials').delete().eq('id', item.id);
+					if (error) throw error;
+					if (item.file_path) await client.storage.from('provider-documents').remove([item.file_path]);
+					await load();
+				}
+				render();
+				say('Documento eliminado.');
+			} catch {
+				say('No pudimos eliminar el documento.', true);
+			}
+		}
+	});
+
+	async function start() {
+		let baseRole: AppMode = 'customer';
+		if (client) {
+			const { data: { session } } = await client.auth.getSession();
+			if (session) {
+				userId = session.user.id;
+				const { data: profile } = await client.from('profiles').select('id, role').eq('id', session.user.id).maybeSingle();
+				if (!profile) { window.location.replace('/app/onboarding/'); return; }
+				baseRole = profile.role === 'provider' ? 'provider' : 'customer';
+			} else if (demoUser) usingDemo = true;
+			else { window.location.replace('/login/?next=/app/documentos/'); return; }
+		} else if (demoUser) usingDemo = true;
+		else { if (state) state.textContent = 'Configura Supabase en .env para gestionar tus documentos.'; return; }
+		if (usingDemo && demoUser) {
+			userId = demoUser.id;
+			baseRole = demoUser.user_metadata.intended_role === 'provider' ? 'provider' : 'customer';
+		}
+		const mode = resolveActiveMode(baseRole);
+		initModeSwitch(baseRole, mode);
+		const label = document.querySelector<HTMLElement>('[data-account-label]');
+		if (label) label.textContent = modeLabels[mode];
+		if (mode !== 'provider') { window.location.replace('/app/'); return; }
+		try {
+			await load();
+			syncFileRequired();
+			render();
+			if (content) content.hidden = false;
+			if (state) state.hidden = true;
+		} catch {
+			if (state) state.textContent = 'No pudimos cargar tus documentos. Recarga la página.';
+		}
+	}
+	await start();
+
+	document.querySelector<HTMLButtonElement>('[data-signout]')?.addEventListener('click', async () => {
+		if (usingDemo) signOutDemo();
+		else if (client) {
+			const { error } = await client.auth.signOut();
+			if (error) { say('No pudimos cerrar la sesión. Inténtalo de nuevo.', true); return; }
+		}
+		window.location.assign('/');
+	});
+</script>

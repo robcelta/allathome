@@ -1,0 +1,423 @@
+---
+import AppSidebar from '../../components/AppSidebar.astro';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+---
+
+<BaseLayout title="Solicitudes" description="Revisa tus solicitudes en All At Home.">
+	<main class="app-shell" data-requests-root>
+		<AppSidebar active="requests" />
+		<section class="app-main">
+			<div class="app-topbar">
+				<a class="mobile-brand" href="/app/"><span class="brand__mark" aria-hidden="true"><img src="/assets/allathome-logo.png" alt="" /></span><strong>allathome</strong></a>
+				<div class="app-topbar__right"><div class="mode-switch" data-mode-switch hidden></div><span class="account-chip"><span class="account-chip__dot"></span><span data-account-label>Cuenta conectada</span></span><button class="button button--quiet button--small" type="button" data-signout>Salir</button></div>
+			</div>
+			<div class="requests-content" data-requests-content hidden>
+				<header class="requests-heading"><div><span class="eyebrow" data-requests-eyebrow>MI ESPACIO ALL AT HOME</span><h1 data-requests-title>Mis solicitudes</h1><p data-requests-description>Consulta el estado de tus solicitudes de servicio.</p></div><a class="button button--secondary" href="/app/explorar/">Explorar servicios <span aria-hidden="true">→</span></a></header>
+				<div class="demo-data-notice" data-requests-demo-note hidden><span aria-hidden="true">✦</span><p><strong>Flujo de demostración.</strong> Estas solicitudes viven solo en la sesión de este navegador; no se guardan en Supabase ni se envían a HubSpot.</p></div>
+				<div class="request-list" data-request-list></div>
+				<div class="catalog-empty" data-requests-empty hidden>
+					<span class="catalog-empty__icon" aria-hidden="true">⌕</span>
+					<h3 data-requests-empty-title>Aún no tienes solicitudes.</h3>
+					<p data-requests-empty-description>Cuando solicites un servicio, aquí podrás seguir la coordinación.</p>
+					<a class="button button--primary" href="/app/explorar/">Explorar servicios <span aria-hidden="true">→</span></a>
+				</div>
+				<p class="catalog-error" data-requests-error role="status" aria-live="polite"></p>
+			</div>
+			<div class="app-state-message" data-requests-state role="status" aria-live="polite">Verificando tu sesión…</div>
+		</section>
+	</main>
+</BaseLayout>
+
+<script>
+	import { getSupabaseClient } from '../../lib/supabase';
+	import { getDemoUser, isDemoAuthAvailable, signOutDemo } from '../../lib/demo-auth';
+	import { initModeSwitch, resolveActiveMode, type AppMode } from '../../lib/roles';
+	import { formatPrice, friendlyDbError, requestStatusLabels } from '../../lib/format';
+	import { asServerFilled, type ReviewInput } from '../../lib/db-inputs';
+	import type { Tables, TablesInsert } from '../../lib/database.types';
+
+	type DemoRequest = {
+		id: string;
+		customer_id: string;
+		customer_name: string;
+		provider_user_id: string;
+		provider_listing_id: string;
+		provider_name: string;
+		service: string;
+		description: string;
+		city: string;
+		country: string;
+		address: string;
+		desired_date: string;
+		desired_time: string;
+		status: 'pending' | 'accepted' | 'rejected';
+		created_at: string;
+	};
+
+	const client = getSupabaseClient();
+	const demoUser = import.meta.env.DEV ? getDemoUser() : null;
+	const demoMode = Boolean(demoUser) || (!client && isDemoAuthAvailable());
+	let activeDemoSession = false;
+	let userId = '';
+	let baseRole: AppMode = 'customer';
+	let role: AppMode = 'customer';
+	let demoRequests: DemoRequest[] = [];
+	type RealRequest = Tables<'service_requests'>;
+	let realRequests: RealRequest[] = [];
+	let reviewedIds = new Set<string>();
+	let providerNames = new Map<string, string>();
+	let reviewOpenId = '';
+	const root = document.querySelector<HTMLElement>('[data-requests-root]');
+	const content = document.querySelector<HTMLElement>('[data-requests-content]');
+	const state = document.querySelector<HTMLElement>('[data-requests-state]');
+	const list = document.querySelector<HTMLElement>('[data-request-list]');
+	const empty = document.querySelector<HTMLElement>('[data-requests-empty]');
+	const errorMessage = document.querySelector<HTMLElement>('[data-requests-error]');
+	const accountLabel = document.querySelector<HTMLElement>('[data-account-label]');
+	const title = document.querySelector<HTMLElement>('[data-requests-title]');
+	const eyebrow = document.querySelector<HTMLElement>('[data-requests-eyebrow]');
+	const description = document.querySelector<HTMLElement>('[data-requests-description]');
+	const demoNote = document.querySelector<HTMLElement>('[data-requests-demo-note]');
+
+	function renderRequests(requests: DemoRequest[], isDemo: boolean) {
+		if (!list || !empty) return;
+		list.replaceChildren();
+		if (demoNote) demoNote.hidden = !isDemo;
+		empty.hidden = requests.length > 0;
+
+		for (const request of requests) {
+			const card = document.createElement('article');
+			card.className = 'request-card';
+			const top = document.createElement('div');
+			top.className = 'request-card__top';
+			const heading = document.createElement('div');
+			const service = document.createElement('span');
+			service.className = 'provider-card__service';
+			service.textContent = request.service;
+			const requestTitle = document.createElement('h2');
+			requestTitle.textContent = role === 'provider' ? `Solicitud de ${request.customer_name}` : `Solicitud para ${request.provider_name}`;
+			heading.append(service, requestTitle);
+			const status = document.createElement('span');
+			status.className = `status-pill ${request.status === 'pending' ? 'status-pill--pending' : request.status === 'rejected' ? 'status-pill--rejected' : ''}`;
+			status.textContent = request.status === 'pending' ? 'Pendiente' : request.status === 'accepted' ? 'Aceptada' : 'Rechazada';
+			top.append(heading, status);
+
+			const summary = document.createElement('p');
+			summary.className = 'request-card__description';
+			summary.textContent = request.description;
+			const details = document.createElement('div');
+			details.className = 'request-card__details';
+			for (const value of [`${request.city}, ${request.country}`, `${request.desired_date} · ${request.desired_time}`, request.address, `Referencia ${request.id}`]) {
+				const item = document.createElement('span');
+				item.textContent = value;
+				details.append(item);
+			}
+			card.append(top, summary, details);
+
+			if (role === 'provider' && request.status === 'pending' && isDemo) {
+				const actions = document.createElement('div');
+				actions.className = 'request-card__actions';
+				for (const action of ['accepted', 'rejected'] as const) {
+					const button = document.createElement('button');
+					button.type = 'button';
+					button.className = action === 'accepted' ? 'button button--primary button--small' : 'button button--quiet button--small';
+					button.dataset.demoRequestAction = action;
+					button.dataset.requestId = request.id;
+					button.textContent = action === 'accepted' ? 'Aceptar solicitud' : 'Rechazar';
+					actions.append(button);
+				}
+				card.append(actions);
+			}
+			list.append(card);
+		}
+	}
+
+	if (client) {
+		const { data: { session }, error } = await client.auth.getSession();
+		if (!session || error) {
+			if (demoUser) {
+				activeDemoSession = true;
+				userId = demoUser.id;
+				baseRole = demoUser.user_metadata.intended_role === 'provider' ? 'provider' : 'customer';
+			} else window.location.replace(`/login/?next=${encodeURIComponent(window.location.pathname)}`);
+		} else {
+			userId = session.user.id;
+			const { data: profile } = await client.from('profiles').select('id, role').eq('id', session.user.id).maybeSingle();
+			if (!profile) window.location.replace('/app/onboarding/');
+			else baseRole = profile.role === 'provider' ? 'provider' : 'customer';
+		}
+	} else if (demoMode && demoUser) {
+		activeDemoSession = true;
+		userId = demoUser.id;
+		baseRole = demoUser.user_metadata.intended_role === 'provider' ? 'provider' : 'customer';
+	} else {
+		window.location.replace(`/login/?next=${encodeURIComponent(window.location.pathname)}`);
+	}
+
+	if (userId) {
+		role = resolveActiveMode(baseRole);
+		initModeSwitch(baseRole, role);
+		if (root) root.dataset.role = role;
+		if (accountLabel) accountLabel.textContent = role === 'provider' ? 'Espacio profesional' : 'Espacio de cliente';
+		if (title) title.textContent = role === 'provider' ? 'Solicitudes recibidas' : 'Mis solicitudes';
+		if (eyebrow) eyebrow.textContent = role === 'provider' ? 'ESPACIO DE PROFESIONAL' : 'ESPACIO DE CLIENTE';
+		if (description) description.textContent = role === 'provider' ? 'Revisa las solicitudes de ejemplo que llegan a tu oficio.' : 'Consulta el estado de tus solicitudes de servicio.';
+		if (content) content.hidden = false;
+		if (state) state.hidden = true;
+		if (activeDemoSession && import.meta.env.DEV) {
+			const { getDemoRequestsForCustomer, getDemoRequestsForProvider } = await import('../../lib/demo-requests');
+			demoRequests = role === 'provider' ? getDemoRequestsForProvider(userId) : getDemoRequestsForCustomer(userId);
+			renderRequests(demoRequests, true);
+			if (demoRequests.length === 0 && empty) {
+				const emptyTitle = document.querySelector<HTMLElement>('[data-requests-empty-title]');
+				const emptyDescription = document.querySelector<HTMLElement>('[data-requests-empty-description]');
+				if (role === 'provider') {
+					if (emptyTitle) emptyTitle.textContent = 'Aún no has recibido solicitudes demo.';
+					if (emptyDescription) emptyDescription.textContent = 'Inicia sesión con el cliente demo, envía una solicitud desde el catálogo y vuelve con tu cuenta de prestador demo.';
+				} else {
+					if (emptyTitle) emptyTitle.textContent = 'Aún no tienes solicitudes demo.';
+					if (emptyDescription) emptyDescription.textContent = 'Abre el catálogo, elige un prestador de ejemplo y completa una solicitud de demostración.';
+				}
+			}
+		} else {
+			if (description) description.textContent = role === 'provider' ? 'Acepta, rechaza y gestiona las solicitudes que recibes.' : 'Consulta el estado de tus solicitudes de servicio.';
+			await loadRealRequests();
+		}
+	}
+
+
+	function notify(text: string, isError = false) {
+		if (!errorMessage) return;
+		errorMessage.textContent = text;
+		errorMessage.className = isError ? 'catalog-error' : 'form-message form-message--success';
+	}
+
+	async function loadRealRequests() {
+		if (!client) return;
+		const column = role === 'provider' ? 'provider_user_id' : 'customer_id';
+		const { data, error } = await client.from('service_requests').select('*').eq(column, userId).order('created_at', { ascending: false });
+		if (error) { notify('No pudimos cargar tus solicitudes. Recarga la página.', true); return; }
+		realRequests = data ?? [];
+		if (role === 'provider' && realRequests.length) {
+			const { data: people } = await client.rpc('get_counterpart_names', { p_user_ids: [...new Set(realRequests.map((item) => item.customer_id))] });
+			providerNames = new Map((people ?? []).map((item) => [item.user_id, item.display_name]));
+		}
+		if (role === 'customer' && realRequests.length) {
+			const ids = [...new Set(realRequests.map((item) => item.provider_user_id))];
+			const [listings, reviews] = await Promise.all([
+				client.from('provider_listings').select('user_id, display_name').in('user_id', ids),
+				client.from('reviews').select('request_id').in('request_id', realRequests.map((item) => item.id)),
+			]);
+			providerNames = new Map((listings.data ?? []).filter((item) => item.user_id).map((item) => [item.user_id as string, item.display_name]));
+			reviewedIds = new Set((reviews.data ?? []).map((item) => item.request_id));
+		}
+		renderReal();
+	}
+
+	function penaltyPreview(request: RealRequest): number {
+		if (request.status !== 'accepted') return 0;
+		const hoursLeft = (new Date(request.scheduled_at).getTime() - Date.now()) / 3_600_000;
+		if (hoursLeft >= request.cancellation_window_hours) return 0;
+		return role === 'customer' ? request.customer_penalty_pct : request.provider_penalty_pct;
+	}
+
+	function actionButton(label: string, action: string, id: string, primary = false) {
+		const button = document.createElement('button');
+		button.type = 'button';
+		button.className = primary ? 'button button--primary button--small' : 'button button--quiet button--small';
+		button.dataset.realAction = action;
+		button.dataset.requestId = id;
+		button.textContent = label;
+		return button;
+	}
+
+	function renderReal() {
+		if (!list || !empty) return;
+		list.replaceChildren();
+		if (demoNote) demoNote.hidden = true;
+		empty.hidden = realRequests.length > 0;
+		const emptyTitle = document.querySelector<HTMLElement>('[data-requests-empty-title]');
+		const emptyDescription = document.querySelector<HTMLElement>('[data-requests-empty-description]');
+		if (emptyTitle) emptyTitle.textContent = role === 'provider' ? 'Aún no has recibido solicitudes.' : 'Aún no tienes solicitudes.';
+		if (emptyDescription) emptyDescription.textContent = role === 'provider' ? 'Cuando un cliente te solicite un servicio, aparecerá aquí.' : 'Explora el catálogo y pide tu primer servicio.';
+
+		for (const request of realRequests) {
+			const card = document.createElement('article');
+			card.className = 'request-card';
+			const top = document.createElement('div');
+			top.className = 'request-card__top';
+			const heading = document.createElement('div');
+			const service = document.createElement('span');
+			service.className = 'provider-card__service';
+			service.textContent = request.service_name;
+			const title = document.createElement('h2');
+			title.textContent = role === 'provider' ? `Solicitud de ${providerNames.get(request.customer_id) ?? 'un cliente'}` : `Solicitud para ${providerNames.get(request.provider_user_id) ?? 'un profesional'}`;
+			heading.append(service, title);
+			const status = document.createElement('span');
+			const cancelled = request.status.startsWith('cancelled') || request.status === 'rejected' || request.status === 'provider_no_show';
+			status.className = `status-pill ${request.status === 'pending' ? 'status-pill--pending' : cancelled ? 'status-pill--rejected' : ''}`;
+			status.textContent = requestStatusLabels[request.status] ?? request.status;
+			top.append(heading, status);
+
+			const summary = document.createElement('p');
+			summary.className = 'request-card__description';
+			summary.textContent = request.description;
+			const details = document.createElement('div');
+			details.className = 'request-card__details';
+			const when = new Date(request.scheduled_at).toLocaleDateString('es-AR', { day: '2-digit', month: 'short', year: 'numeric' });
+			const facts = [
+				[request.city, request.country].filter(Boolean).join(', '),
+				`${when} · ${request.time_slot}`,
+				request.address ?? '',
+				formatPrice(request.price, request.currency),
+			];
+			if (cancelled && request.penalty_pct_applied) facts.push(`Penalidad aplicada: ${request.penalty_pct_applied}%`);
+			for (const value of facts.filter(Boolean)) {
+				const item = document.createElement('span');
+				item.textContent = value;
+				details.append(item);
+			}
+			card.append(top, summary, details);
+
+			const actions = document.createElement('div');
+			actions.className = 'request-card__actions';
+			const past = new Date(request.scheduled_at).getTime() <= Date.now();
+			if (role === 'provider' && request.status === 'pending') {
+				actions.append(actionButton('Aceptar solicitud', 'accept', request.id, true), actionButton('Rechazar', 'reject', request.id));
+			}
+			if (role === 'provider' && request.status === 'accepted' && past) actions.append(actionButton('Marcar como completado', 'complete', request.id, true));
+			if (role === 'customer' && request.status === 'accepted' && new Date(request.scheduled_at).getTime() + 3_600_000 <= Date.now()) {
+				actions.append(actionButton('El profesional no se presentó', 'no-show', request.id));
+			}
+			if (request.status === 'pending' || request.status === 'accepted') actions.append(actionButton('Cancelar', 'cancel', request.id));
+			if (role === 'customer') {
+				const chat = document.createElement('a');
+				chat.className = 'button button--quiet button--small';
+				chat.href = `/app/mensajes/?with=${encodeURIComponent(request.provider_user_id)}`;
+				chat.textContent = 'Escribir';
+				actions.append(chat);
+				if (request.status === 'completed' && !reviewedIds.has(request.id)) actions.append(actionButton('Dejar reseña', 'review', request.id, true));
+			}
+			if (actions.childElementCount) card.append(actions);
+			if (reviewOpenId === request.id) card.append(reviewForm(request.id));
+			list.append(card);
+		}
+	}
+
+	function reviewForm(requestId: string) {
+		const wrap = document.createElement('form');
+		wrap.className = 'dashboard-card';
+		wrap.dataset.reviewForm = requestId;
+		wrap.noValidate = true;
+		const scores = (name: string, label: string, required: boolean) => {
+			const field = document.createElement('label');
+			field.className = 'field';
+			const text = document.createElement('span');
+			text.textContent = label;
+			const input = document.createElement('select');
+			input.name = name;
+			input.required = required;
+			input.append(new Option(required ? 'Selecciona' : 'Sin valorar', ''));
+			for (let n = 5; n >= 1; n -= 1) input.append(new Option(`${'★'.repeat(n)}${'☆'.repeat(5 - n)} (${n})`, String(n)));
+			field.append(text, input);
+			return field;
+		};
+		const comment = document.createElement('label');
+		comment.className = 'field';
+		const commentText = document.createElement('span');
+		commentText.textContent = 'Comentario (opcional)';
+		const area = document.createElement('input');
+		area.name = 'comment';
+		area.type = 'text';
+		area.maxLength = 1000;
+		comment.append(commentText, area);
+		const submit = document.createElement('button');
+		submit.type = 'submit';
+		submit.className = 'button button--primary button--small';
+		submit.textContent = 'Publicar reseña';
+		wrap.append(scores('rating', 'Valoración general', true), scores('punctuality', 'Puntualidad', false), scores('treatment', 'Trato', false), comment, submit);
+		return wrap;
+	}
+
+	list?.addEventListener('submit', async (event) => {
+		const formElement = (event.target as HTMLElement).closest<HTMLFormElement>('form[data-review-form]');
+		if (!formElement || !client) return;
+		event.preventDefault();
+		if (!formElement.reportValidity()) return;
+		const values = new FormData(formElement);
+		const optional = (key: string) => (values.get(key) ? Number(values.get(key)) : null);
+		const input: ReviewInput = {
+			request_id: String(formElement.dataset.reviewForm),
+			rating: Number(values.get('rating')),
+			punctuality: optional('punctuality'),
+			treatment: optional('treatment'),
+			comment: String(values.get('comment') ?? '').trim() || null,
+		};
+		const { error } = await client.from('reviews').insert(asServerFilled<ReviewInput, TablesInsert<'reviews'>>(input));
+		if (error) { notify(friendlyDbError(error.message), true); return; }
+		reviewOpenId = '';
+		notify('Gracias por tu reseña.');
+		await loadRealRequests();
+	});
+
+	list?.addEventListener('click', async (event) => {
+		const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-real-action]');
+		if (!button || !client) return;
+		const id = button.dataset.requestId ?? '';
+		const request = realRequests.find((item) => item.id === id);
+		const action = button.dataset.realAction;
+		if (!request) return;
+		if (action === 'review') { reviewOpenId = reviewOpenId === id ? '' : id; renderReal(); return; }
+		button.disabled = true;
+		notify('');
+		try {
+			if (action === 'accept' || action === 'reject') {
+				const { error } = await client.rpc('respond_to_service_request', { p_request_id: id, p_accept: action === 'accept' });
+				if (error) throw error;
+			} else if (action === 'complete') {
+				const { error } = await client.rpc('complete_service_request', { p_request_id: id });
+				if (error) throw error;
+			} else if (action === 'no-show') {
+				if (!window.confirm('¿Confirmas que el profesional no se presentó?')) { button.disabled = false; return; }
+				const { error } = await client.rpc('report_provider_no_show', { p_request_id: id });
+				if (error) throw error;
+			} else if (action === 'cancel') {
+				const pct = penaltyPreview(request);
+				const warning = pct > 0
+					? `Cancelar ahora aplica una penalidad del ${pct}% según la política vigente. ¿Quieres continuar?`
+					: '¿Cancelar esta solicitud?';
+				if (!window.confirm(warning)) { button.disabled = false; return; }
+				const { error } = await client.rpc('cancel_service_request', { p_request_id: id });
+				if (error) throw error;
+			}
+			await loadRealRequests();
+		} catch (error) {
+			button.disabled = false;
+			notify(friendlyDbError((error as { message?: string })?.message), true);
+		}
+	});
+
+	document.querySelector<HTMLElement>('[data-request-list]')?.addEventListener('click', async (event) => {
+		const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-demo-request-action]');
+		if (!button || !import.meta.env.DEV || role !== 'provider') return;
+		const status = button.dataset.demoRequestAction;
+		const requestId = button.dataset.requestId;
+		if (!requestId || (status !== 'accepted' && status !== 'rejected')) return;
+		const { getDemoRequestsForProvider, updateDemoRequestStatus } = await import('../../lib/demo-requests');
+		if (!updateDemoRequestStatus(requestId, userId, status)) return;
+		demoRequests = getDemoRequestsForProvider(userId);
+		renderRequests(demoRequests, true);
+	});
+
+	document.querySelector<HTMLButtonElement>('[data-signout]')?.addEventListener('click', async () => {
+		if (activeDemoSession) signOutDemo();
+		else if (client) {
+			const { error } = await client.auth.signOut();
+			if (error) {
+				if (errorMessage) errorMessage.textContent = 'No pudimos cerrar la sesión. Inténtalo de nuevo.';
+				return;
+			}
+		}
+		window.location.assign('/');
+	});
+</script>

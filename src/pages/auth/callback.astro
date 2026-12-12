@@ -1,0 +1,102 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+---
+
+<BaseLayout title="Conectando tu cuenta" description="Finalizando el acceso a All At Home.">
+	<main class="auth-page auth-page--single">
+		<section class="auth-content auth-content--single">
+			<div class="auth-card auth-card--callback">
+				<div class="callback-mark" aria-hidden="true">✦</div>
+				<div class="auth-card__heading">
+					<span class="eyebrow">ALL AT HOME</span>
+					<h1 data-callback-title>Conectando tu cuenta…</h1>
+					<p data-callback-message role="status" aria-live="polite">Estamos terminando el inicio de sesión seguro.</p>
+				</div>
+				<a class="button button--secondary button--full" href="/login/" data-callback-link hidden>Volver a ingresar</a>
+			</div>
+		</section>
+	</main>
+</BaseLayout>
+
+<script>
+	import { getSupabaseClient } from '../../lib/supabase';
+
+	const title = document.querySelector<HTMLElement>('[data-callback-title]');
+	const message = document.querySelector<HTMLElement>('[data-callback-message]');
+	const link = document.querySelector<HTMLAnchorElement>('[data-callback-link]');
+	const client = getSupabaseClient();
+
+	function showError(text: string) {
+		if (title) title.textContent = 'No pudimos conectar tu cuenta';
+		if (message) {
+			message.textContent = text;
+			message.classList.add('form-message--error');
+		}
+		if (link) link.hidden = false;
+	}
+
+	function continueToApp(metadata: Record<string, unknown>, intendedRole: string) {
+		sessionStorage.removeItem('allathome:oauth-role');
+		const destination = metadata.onboarding_completed === true ? '/app/' : `/app/onboarding/?role=${intendedRole}`;
+		window.location.replace(destination);
+	}
+
+	if (!client) {
+		showError('Falta configurar Supabase para completar el acceso.');
+	} else {
+		const callbackUrl = new URL(window.location.href);
+		const callbackError = callbackUrl.searchParams.get('error_description') ?? callbackUrl.searchParams.get('error');
+		if (callbackError) {
+			showError('Google rechazó o no pudo completar el acceso. Inténtalo otra vez.');
+		} else {
+			const { data: { session: detectedSession }, error: sessionError } = await client.auth.getSession();
+			let session = detectedSession;
+			if (!session && !sessionError) {
+				const code = callbackUrl.searchParams.get('code');
+				if (code) {
+					const { data, error } = await client.auth.exchangeCodeForSession(code);
+					if (error) showError('El enlace de acceso no es válido o ya venció.');
+					else session = data.session;
+				}
+			}
+
+			if (!link || link.hidden) {
+				if (sessionError || !session) {
+					showError('No encontramos una sesión válida. Vuelve a ingresar para continuar.');
+				} else {
+					const metadata = session.user.user_metadata ?? {};
+					const savedRole = sessionStorage.getItem('allathome:oauth-role');
+					const intendedRole = metadata.intended_role === 'provider' || metadata.intended_role === 'customer'
+						? metadata.intended_role
+						: savedRole === 'provider' ? 'provider' : 'customer';
+					const fullName = metadata.full_name ?? metadata.name ?? '';
+					const { error: metadataError } = await client.auth.updateUser({
+						data: { full_name: fullName, intended_role: intendedRole },
+					});
+					if (metadataError) {
+						showError('La sesión inició, pero no pudimos guardar tus preferencias. Inténtalo otra vez.');
+					} else {
+						const { data: profile, error: profileReadError } = await client.from('profiles')
+							.select('id')
+							.eq('id', session.user.id)
+							.maybeSingle();
+						if (profileReadError) {
+							showError('La cuenta inició, pero no pudimos preparar tu perfil. Inténtalo de nuevo.');
+						} else if (profile) {
+							const { error: profileUpdateError } = await client.from('profiles')
+								.update({ role: intendedRole, ...(fullName ? { full_name: fullName } : {}) })
+								.eq('id', session.user.id);
+							if (profileUpdateError) {
+								showError('La cuenta inició, pero no pudimos preparar tu perfil. Inténtalo de nuevo.');
+							} else {
+								continueToApp(metadata, intendedRole);
+							}
+						} else {
+							continueToApp(metadata, intendedRole);
+						}
+					}
+				}
+			}
+		}
+	}
+</script>

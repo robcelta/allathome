@@ -1,0 +1,560 @@
+---
+import AppSidebar from '../../components/AppSidebar.astro';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+---
+
+<BaseLayout title="Mis servicios y tarifas" description="Define los servicios que ofreces, tus tarifas y tus condiciones.">
+	<main class="app-shell" data-services-root>
+		<AppSidebar active="services" />
+		<section class="app-main">
+			<div class="app-topbar">
+				<a class="mobile-brand" href="/app/"><span class="brand__mark" aria-hidden="true"><img src="/assets/allathome-logo.png" alt="" /></span><strong>allathome</strong></a>
+				<div class="app-topbar__right"><div class="mode-switch" data-mode-switch hidden></div><span class="account-chip"><span class="account-chip__dot"></span><span data-account-label>Cuenta conectada</span></span><button class="button button--quiet button--small" type="button" data-signout>Salir</button></div>
+			</div>
+			<div class="tariffs-content" data-services-content hidden>
+				<header class="requests-heading"><div><span class="eyebrow">ESPACIO DE PROFESIONAL</span><h1>Mis servicios y tarifas</h1><p>Marca los servicios que ofreces y fija tu tarifa para cada uno.</p></div></header>
+				<div class="demo-data-notice" data-services-demo-note hidden><span aria-hidden="true">✦</span><p><strong>Sesión de demostración.</strong> Los datos se guardan solo en este navegador.</p></div>
+
+				<form class="dashboard-card" data-settings-form novalidate>
+					<span class="eyebrow">COBRO Y CANCELACIONES</span>
+					<h2>Cómo trabajas con All At Home</h2>
+					<div class="settings-options" role="radiogroup" aria-label="Modelo de cobro">
+						<label class="settings-option"><input type="radio" name="billing_model" value="per_job" checked /><span><strong>Comisión por trabajo realizado</strong><small>Pagas a All At Home solo cuando completas un trabajo.</small></span></label>
+						<label class="settings-option"><input type="radio" name="billing_model" value="monthly" /><span><strong>Tarifa mensual fija</strong><small>Pagas una cuota mensual, sin importar cuántos trabajos hagas.</small></span></label>
+					</div>
+					<div class="settings-grid">
+						<label class="field"><span>Cancelación sin penalidad (horas antes)</span><input name="cancellation_window_hours" type="number" min="0" max="720" step="1" value="24" required /></label>
+						<label class="field"><span>Penalidad al cliente por cancelar tarde (%)</span><input name="customer_cancellation_penalty_pct" type="number" min="0" max="100" step="1" value="50" required /></label>
+						<label class="field"><span>Penalidad a ti por cancelar tarde (%)</span><input name="provider_cancellation_penalty_pct" type="number" min="0" max="100" step="1" value="50" required /></label>
+					</div>
+					<p class="field-help">Si el cliente cancela con menos horas que la ventana indicada, se le aplica la penalidad sobre la tarifa. Lo mismo rige para ti. Valores provisionales: las reglas finales estarán en la <a href="/legales/">página de legales</a>.</p>
+					<p class="form-message" data-settings-message role="status" aria-live="polite"></p>
+					<div class="onboarding-form__actions"><button class="button button--secondary" type="submit" data-settings-submit>Guardar condiciones</button></div>
+				</form>
+
+				<form class="dashboard-card" data-availability-form novalidate>
+					<span class="eyebrow">DISPONIBILIDAD SEMANAL</span>
+					<h2>¿Cuándo puedes trabajar?</h2>
+					<p class="field-help">Añade las franjas en las que aceptas servicios. Los clientes las verán al solicitarte.</p>
+					<div data-availability-days></div>
+					<p class="form-message" data-availability-message role="status" aria-live="polite"></p>
+					<div class="onboarding-form__actions"><button class="button button--secondary" type="submit" data-availability-submit>Guardar disponibilidad</button></div>
+				</form>
+
+				<form data-tariff-form novalidate>
+					<div data-tariff-list class="tariffs-content" style="padding-top:0"></div>
+					<p class="form-message" data-tariff-message role="status" aria-live="polite"></p>
+					<div class="tariff-actions"><span class="field-help" data-tariff-count></span><button class="button button--primary" type="submit" data-tariff-submit>Guardar servicios y tarifas <span aria-hidden="true">→</span></button></div>
+				</form>
+			</div>
+			<div class="app-state-message" data-services-state role="status" aria-live="polite">Verificando tu sesión…</div>
+		</section>
+	</main>
+</BaseLayout>
+
+<script>
+	import { getSupabaseClient } from '../../lib/supabase';
+	import { getDemoUser, signOutDemo } from '../../lib/demo-auth';
+	import { initModeSwitch, modeLabels, resolveActiveMode, type AppMode } from '../../lib/roles';
+
+	type Category = { id: string; slug: string; name: string; sort_order: number };
+	type Service = {
+		id: string; category_id: string; name: string; subgroup: string | null; sort_order: number | null;
+		price_unit: string; requires_certification: boolean; allows_custom_description: boolean;
+	};
+	type Tariff = { id?: string; service_id: string; price: number; currency: string; description: string | null };
+	type Settings = {
+		billing_model: string; cancellation_window_hours: number;
+		customer_cancellation_penalty_pct: number; provider_cancellation_penalty_pct: number;
+	};
+
+	const unitLabels: Record<string, string> = { fixed: 'por servicio', m2: 'por m²', hour: 'por hora', meter: 'por metro', km: 'por km' };
+	const DEMO_KEY = 'allathome:demo-tariffs';
+	const defaultSettings: Settings = { billing_model: 'per_job', cancellation_window_hours: 24, customer_cancellation_penalty_pct: 50, provider_cancellation_penalty_pct: 50 };
+
+	const client = getSupabaseClient();
+	const demoUser = import.meta.env.DEV ? getDemoUser() : null;
+	const root = document.querySelector<HTMLElement>('[data-services-root]');
+	const content = document.querySelector<HTMLElement>('[data-services-content]');
+	const state = document.querySelector<HTMLElement>('[data-services-state]');
+	const listEl = document.querySelector<HTMLElement>('[data-tariff-list]');
+	const tariffForm = document.querySelector<HTMLFormElement>('[data-tariff-form]');
+	const settingsForm = document.querySelector<HTMLFormElement>('[data-settings-form]');
+	const tariffMessage = document.querySelector<HTMLElement>('[data-tariff-message]');
+	const settingsMessage = document.querySelector<HTMLElement>('[data-settings-message]');
+	const countEl = document.querySelector<HTMLElement>('[data-tariff-count]');
+
+	let userId = '';
+	let usingDemo = false;
+	let defaultCurrency = 'ARS';
+	let categories: Category[] = [];
+	let services: Service[] = [];
+	let tariffs = new Map<string, Tariff>();
+	let hasCertification = false;
+
+	function say(el: HTMLElement | null, text: string, isError = false) {
+		if (!el) return;
+		el.textContent = text;
+		el.className = isError ? 'form-message form-message--error' : 'form-message form-message--success';
+	}
+
+	function currencyFor(country: string | null | undefined) {
+		return country === 'Argentina' ? 'ARS' : 'USD';
+	}
+
+	function readDemoStore(): { tariffs: Tariff[]; settings: Settings | null } {
+		try {
+			const raw = localStorage.getItem(`${DEMO_KEY}:${userId}`);
+			return raw ? JSON.parse(raw) : { tariffs: [], settings: null };
+		} catch {
+			return { tariffs: [], settings: null };
+		}
+	}
+	function writeDemoStore(value: { tariffs: Tariff[]; settings: Settings | null }) {
+		localStorage.setItem(`${DEMO_KEY}:${userId}`, JSON.stringify(value));
+	}
+
+	async function loadCatalog() {
+		if (!client) throw new Error('Configura Supabase para cargar el catálogo.');
+		const [cats, svcs] = await Promise.all([
+			client.from('service_categories').select('id, slug, name, sort_order').eq('is_active', true).order('sort_order'),
+			client.from('services')
+				.select('id, category_id, name, subgroup, sort_order, price_unit, requires_certification, allows_custom_description')
+				.eq('is_active', true).order('sort_order'),
+		]);
+		if (cats.error) throw cats.error;
+		if (svcs.error) throw svcs.error;
+		categories = cats.data ?? [];
+		services = svcs.data ?? [];
+	}
+
+	function renderCatalog() {
+		if (!listEl) return;
+		listEl.replaceChildren();
+		for (const category of categories) {
+			const items = services.filter((service) => service.category_id === category.id);
+			if (items.length === 0) continue;
+			const section = document.createElement('section');
+			section.className = 'dashboard-card tariff-category';
+			const h2 = document.createElement('h2');
+			h2.textContent = category.name;
+			section.append(h2);
+
+			const groups = new Map<string, Service[]>();
+			for (const service of items) {
+				const key = service.subgroup ?? '';
+				groups.set(key, [...(groups.get(key) ?? []), service]);
+			}
+			for (const [subgroup, groupItems] of groups) {
+				const wrap = document.createElement('div');
+				wrap.className = 'tariff-subgroup';
+				if (subgroup) {
+					const h3 = document.createElement('h3');
+					h3.textContent = subgroup;
+					wrap.append(h3);
+				}
+				for (const service of groupItems) wrap.append(renderRow(service));
+				section.append(wrap);
+			}
+			listEl.append(section);
+		}
+		updateCount();
+	}
+
+	function renderRow(service: Service) {
+		const current = tariffs.get(service.id);
+		const row = document.createElement('div');
+		row.className = 'tariff-row';
+		row.dataset.serviceId = service.id;
+
+		const label = document.createElement('label');
+		label.className = 'tariff-row__label';
+		const check = document.createElement('input');
+		check.type = 'checkbox';
+		check.checked = Boolean(current);
+		check.dataset.role = 'offer';
+		const text = document.createElement('span');
+		text.textContent = service.name;
+		if (service.requires_certification) {
+			const badge = document.createElement('span');
+			badge.className = 'tariff-badge';
+			badge.textContent = 'Requiere certificación';
+			text.append(badge);
+		}
+		const unit = document.createElement('span');
+		unit.className = 'tariff-row__unit';
+		unit.textContent = `Tarifa ${unitLabels[service.price_unit] ?? 'por servicio'}`;
+		text.append(unit);
+		label.append(check, text);
+
+		const price = document.createElement('input');
+		price.type = 'number';
+		price.min = '0';
+		price.step = '0.01';
+		price.placeholder = 'Tarifa';
+		price.setAttribute('aria-label', `Tarifa de ${service.name}`);
+		price.dataset.role = 'price';
+		if (current) price.value = String(current.price);
+
+		const currency = document.createElement('select');
+		currency.setAttribute('aria-label', `Moneda de ${service.name}`);
+		currency.dataset.role = 'currency';
+		for (const code of ['ARS', 'USD', 'VES']) {
+			const option = document.createElement('option');
+			option.value = code;
+			option.textContent = code;
+			currency.append(option);
+		}
+		currency.value = current?.currency ?? defaultCurrency;
+
+		row.append(label, price, currency);
+
+		let custom: HTMLInputElement | null = null;
+		if (service.allows_custom_description) {
+			custom = document.createElement('input');
+			custom.type = 'text';
+			custom.className = 'tariff-row__custom';
+			custom.maxLength = 200;
+			custom.placeholder = 'Describe el trabajo que ofreces';
+			custom.setAttribute('aria-label', `Descripción de ${service.name}`);
+			custom.dataset.role = 'description';
+			custom.value = current?.description ?? '';
+			row.append(custom);
+		}
+
+		const sync = () => {
+			row.classList.toggle('tariff-row--on', check.checked);
+			price.disabled = !check.checked;
+			currency.disabled = !check.checked;
+			if (custom) custom.disabled = !check.checked;
+		};
+		check.addEventListener('change', () => { sync(); updateCount(); });
+		sync();
+		return row;
+	}
+
+	function updateCount() {
+		if (!countEl || !listEl) return;
+		const n = listEl.querySelectorAll('input[data-role="offer"]:checked').length;
+		countEl.textContent = n === 0 ? 'Aún no has marcado servicios.' : `${n} ${n === 1 ? 'servicio seleccionado' : 'servicios seleccionados'}`;
+	}
+
+	function fillSettings(settings: Settings) {
+		if (!settingsForm) return;
+		const radio = settingsForm.querySelector<HTMLInputElement>(`input[name="billing_model"][value="${settings.billing_model}"]`);
+		if (radio) radio.checked = true;
+		(settingsForm.elements.namedItem('cancellation_window_hours') as HTMLInputElement).value = String(settings.cancellation_window_hours);
+		(settingsForm.elements.namedItem('customer_cancellation_penalty_pct') as HTMLInputElement).value = String(settings.customer_cancellation_penalty_pct);
+		(settingsForm.elements.namedItem('provider_cancellation_penalty_pct') as HTMLInputElement).value = String(settings.provider_cancellation_penalty_pct);
+	}
+
+	settingsForm?.addEventListener('submit', async (event) => {
+		event.preventDefault();
+		if (!settingsForm) return;
+		if (!settingsForm.reportValidity()) return;
+		const values = new FormData(settingsForm);
+		const next: Settings = {
+			billing_model: values.get('billing_model') === 'monthly' ? 'monthly' : 'per_job',
+			cancellation_window_hours: Math.round(Number(values.get('cancellation_window_hours'))),
+			customer_cancellation_penalty_pct: Math.round(Number(values.get('customer_cancellation_penalty_pct'))),
+			provider_cancellation_penalty_pct: Math.round(Number(values.get('provider_cancellation_penalty_pct'))),
+		};
+		const submit = settingsForm.querySelector<HTMLButtonElement>('[data-settings-submit]');
+		if (submit) submit.disabled = true;
+		say(settingsMessage, '');
+		try {
+			if (usingDemo) {
+				const store = readDemoStore();
+				writeDemoStore({ ...store, settings: next });
+			} else if (client) {
+				const existing = await client.from('provider_settings').select('user_id').eq('user_id', userId).maybeSingle();
+				if (existing.error) throw existing.error;
+				const result = existing.data
+					? await client.from('provider_settings').update(next).eq('user_id', userId)
+					: await client.from('provider_settings').insert({ user_id: userId, ...next });
+				if (result.error) throw result.error;
+			}
+			say(settingsMessage, 'Condiciones guardadas.');
+		} catch {
+			say(settingsMessage, 'No pudimos guardar tus condiciones. Inténtalo de nuevo.', true);
+		} finally {
+			if (submit) submit.disabled = false;
+		}
+	});
+
+	tariffForm?.addEventListener('submit', async (event) => {
+		event.preventDefault();
+		if (!listEl) return;
+		say(tariffMessage, '');
+		const desired = new Map<string, Tariff>();
+		for (const row of listEl.querySelectorAll<HTMLElement>('.tariff-row')) {
+			const offer = row.querySelector<HTMLInputElement>('input[data-role="offer"]');
+			if (!offer?.checked) continue;
+			const serviceId = row.dataset.serviceId ?? '';
+			const service = services.find((item) => item.id === serviceId);
+			const priceInput = row.querySelector<HTMLInputElement>('input[data-role="price"]');
+			const price = Number(priceInput?.value);
+			if (!service) continue;
+			if (!priceInput?.value || !Number.isFinite(price) || price < 0) {
+				priceInput?.focus();
+				say(tariffMessage, `Indica una tarifa válida para «${service.name}».`, true);
+				return;
+			}
+			const description = row.querySelector<HTMLInputElement>('input[data-role="description"]')?.value.trim() ?? '';
+			if (service.allows_custom_description && !description) {
+				row.querySelector<HTMLInputElement>('input[data-role="description"]')?.focus();
+				say(tariffMessage, `Describe el trabajo de «${service.name}».`, true);
+				return;
+			}
+			desired.set(serviceId, {
+				service_id: serviceId,
+				price: Math.round(price * 100) / 100,
+				currency: row.querySelector<HTMLSelectElement>('select[data-role="currency"]')?.value ?? defaultCurrency,
+				description: service.allows_custom_description ? description : null,
+			});
+		}
+
+		const certServices = [...desired.keys()].map((id) => services.find((service) => service.id === id)).filter((service) => service?.requires_certification);
+		if (certServices.length > 0 && !hasCertification && !usingDemo) {
+			tariffMessage!.innerHTML = '';
+			say(tariffMessage, `«${certServices[0]?.name}» exige certificación o matrícula. Súbela en Mis documentos para poder ofrecer estos servicios.`, true);
+			const link = document.createElement('a');
+			link.href = '/app/documentos/';
+			link.className = 'text-link';
+			link.textContent = ' Ir a Mis documentos →';
+			tariffMessage?.append(link);
+			return;
+		}
+
+		const submit = tariffForm.querySelector<HTMLButtonElement>('[data-tariff-submit]');
+		if (submit) submit.disabled = true;
+		try {
+			if (usingDemo) {
+				writeDemoStore({ ...readDemoStore(), tariffs: [...desired.values()] });
+			} else if (client) {
+				const toDelete = [...tariffs.values()].filter((item) => item.id && !desired.has(item.service_id)).map((item) => item.id as string);
+				const toInsert = [...desired.values()].filter((item) => !tariffs.has(item.service_id))
+					.map((item) => ({ provider_user_id: userId, ...item }));
+				const toUpdate = [...desired.values()].filter((item) => tariffs.has(item.service_id));
+				if (toDelete.length) {
+					const { error } = await client.from('provider_services').delete().in('id', toDelete);
+					if (error) throw error;
+				}
+				if (toInsert.length) {
+					const { error } = await client.from('provider_services').insert(toInsert);
+					if (error) throw error;
+				}
+				for (const item of toUpdate) {
+					const { error } = await client.from('provider_services')
+						.update({ price: item.price, currency: item.currency, description: item.description })
+						.eq('id', tariffs.get(item.service_id)?.id ?? '');
+					if (error) throw error;
+				}
+				await loadTariffs();
+			}
+			tariffs = usingDemo ? desired : tariffs;
+			updateCount();
+			say(tariffMessage, 'Servicios y tarifas guardados.');
+		} catch {
+			say(tariffMessage, 'No pudimos guardar tus servicios. Inténtalo de nuevo.', true);
+		} finally {
+			if (submit) submit.disabled = false;
+		}
+	});
+
+	async function loadTariffs() {
+		if (!client) return;
+		const { data, error } = await client.from('provider_services')
+			.select('id, service_id, price, currency, description').eq('provider_user_id', userId);
+		if (error) throw error;
+		tariffs = new Map((data ?? []).map((item) => [item.service_id, item]));
+	}
+
+
+	// ───────── Weekly availability ─────────
+	type Slot = { weekday: number; start: string; end: string };
+	const dayNames = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+	const availabilityForm = document.querySelector<HTMLFormElement>('[data-availability-form]');
+	const daysEl = document.querySelector<HTMLElement>('[data-availability-days]');
+	const availabilityMessage = document.querySelector<HTMLElement>('[data-availability-message]');
+	let savedSlots: (Slot & { id: string })[] = [];
+
+	function slotRow(slot: Slot) {
+		const row = document.createElement('div');
+		row.className = 'availability-slot';
+		row.style.cssText = 'display:flex;gap:8px;align-items:center;margin:6px 0';
+		const start = document.createElement('input');
+		start.type = 'time'; start.value = slot.start; start.required = true; start.setAttribute('aria-label', 'Desde');
+		const end = document.createElement('input');
+		end.type = 'time'; end.value = slot.end; end.required = true; end.setAttribute('aria-label', 'Hasta');
+		for (const input of [start, end]) input.style.cssText = 'min-height:38px;padding:0 8px;border:1px solid #dfe6ed;border-radius:8px;font-size:13px';
+		const remove = document.createElement('button');
+		remove.type = 'button'; remove.className = 'button button--quiet button--small'; remove.textContent = 'Quitar';
+		remove.addEventListener('click', () => row.remove());
+		row.append(start, document.createTextNode('a'), end, remove);
+		return row;
+	}
+
+	function renderAvailability() {
+		if (!daysEl) return;
+		daysEl.replaceChildren();
+		dayNames.forEach((name, index) => {
+			const weekday = index + 1;
+			const day = document.createElement('div');
+			day.dataset.weekday = String(weekday);
+			day.style.cssText = 'padding:10px 0;border-top:1px solid #eef1f5';
+			const head = document.createElement('div');
+			head.style.cssText = 'display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:13px';
+			head.textContent = name;
+			const add = document.createElement('button');
+			add.type = 'button'; add.className = 'button button--quiet button--small'; add.textContent = '+ Añadir franja';
+			const slots = document.createElement('div');
+			add.addEventListener('click', () => slots.append(slotRow({ weekday, start: '09:00', end: '13:00' })));
+			head.append(add);
+			for (const slot of savedSlots.filter((item) => item.weekday === weekday)) slots.append(slotRow(slot));
+			day.append(head, slots);
+			daysEl.append(day);
+		});
+	}
+
+	function readSlots(): Slot[] | null {
+		const result: Slot[] = [];
+		for (const day of daysEl?.querySelectorAll<HTMLElement>('[data-weekday]') ?? []) {
+			const weekday = Number(day.dataset.weekday);
+			const seen = new Set<string>();
+			for (const row of day.querySelectorAll<HTMLElement>('.availability-slot')) {
+				const [start, end] = Array.from(row.querySelectorAll<HTMLInputElement>('input')).map((input) => input.value);
+				if (!start || !end || end <= start) { say(availabilityMessage, `Revisa las horas del ${dayNames[weekday - 1].toLowerCase()}: «hasta» debe ser posterior a «desde».`, true); return null; }
+				if (seen.has(start)) { say(availabilityMessage, `Hay dos franjas que empiezan a la misma hora el ${dayNames[weekday - 1].toLowerCase()}.`, true); return null; }
+				seen.add(start);
+				result.push({ weekday, start, end });
+			}
+		}
+		return result;
+	}
+
+	async function loadAvailability() {
+		if (usingDemo) {
+			try { savedSlots = JSON.parse(localStorage.getItem(`allathome:demo-availability:${userId}`) ?? '[]'); } catch { savedSlots = []; }
+		} else if (client) {
+			const { data, error } = await client.from('provider_availability').select('id, weekday, start_time, end_time').eq('provider_user_id', userId);
+			if (error) throw error;
+			savedSlots = (data ?? []).map((item) => ({ id: item.id, weekday: item.weekday, start: item.start_time.slice(0, 5), end: item.end_time.slice(0, 5) }));
+		}
+		renderAvailability();
+	}
+
+	availabilityForm?.addEventListener('submit', async (event) => {
+		event.preventDefault();
+		say(availabilityMessage, '');
+		const desired = readSlots();
+		if (!desired) return;
+		const key = (slot: Slot) => `${slot.weekday}|${slot.start}|${slot.end}`;
+		const submit = availabilityForm.querySelector<HTMLButtonElement>('[data-availability-submit]');
+		if (submit) submit.disabled = true;
+		try {
+			if (usingDemo) {
+				savedSlots = desired.map((slot) => ({ ...slot, id: crypto.randomUUID() }));
+				localStorage.setItem(`allathome:demo-availability:${userId}`, JSON.stringify(savedSlots));
+			} else if (client) {
+				const desiredKeys = new Set(desired.map(key));
+				const savedKeys = new Set(savedSlots.map(key));
+				const toDelete = savedSlots.filter((slot) => !desiredKeys.has(key(slot))).map((slot) => slot.id);
+				const toInsert = desired.filter((slot) => !savedKeys.has(key(slot)))
+					.map((slot) => ({ provider_user_id: userId, weekday: slot.weekday, start_time: slot.start, end_time: slot.end }));
+				if (toDelete.length) {
+					const { error } = await client.from('provider_availability').delete().in('id', toDelete);
+					if (error) throw error;
+				}
+				if (toInsert.length) {
+					const { error } = await client.from('provider_availability').insert(toInsert);
+					if (error) throw error;
+				}
+				await loadAvailability();
+			}
+			say(availabilityMessage, 'Disponibilidad guardada.');
+		} catch {
+			say(availabilityMessage, 'No pudimos guardar tu disponibilidad. Inténtalo de nuevo.', true);
+		} finally {
+			if (submit) submit.disabled = false;
+		}
+	});
+
+	async function start() {
+		let baseRole: AppMode = 'customer';
+		let country: string | null = null;
+		if (client) {
+			const { data: { session } } = await client.auth.getSession();
+			if (session) {
+				userId = session.user.id;
+				const { data: profile } = await client.from('profiles').select('id, role, country').eq('id', session.user.id).maybeSingle();
+				if (!profile) { window.location.replace('/app/onboarding/'); return; }
+				baseRole = profile.role === 'provider' ? 'provider' : 'customer';
+				country = profile.country;
+			} else if (demoUser) {
+				usingDemo = true;
+			} else {
+				window.location.replace('/login/?next=/app/servicios/');
+				return;
+			}
+		} else if (demoUser) {
+			usingDemo = true;
+		} else {
+			if (state) state.textContent = 'Configura Supabase en .env para gestionar tus servicios.';
+			return;
+		}
+		if (usingDemo && demoUser) {
+			userId = demoUser.id;
+			baseRole = demoUser.user_metadata.intended_role === 'provider' ? 'provider' : 'customer';
+			country = String(demoUser.user_metadata.country ?? '');
+		}
+
+		const mode = resolveActiveMode(baseRole);
+		initModeSwitch(baseRole, mode);
+		const label = document.querySelector<HTMLElement>('[data-account-label]');
+		if (label) label.textContent = modeLabels[mode];
+		if (mode !== 'provider') { window.location.replace('/app/'); return; }
+		if (root) root.dataset.role = mode;
+		defaultCurrency = currencyFor(country);
+
+		try {
+			if (usingDemo) {
+				const { demoServiceCatalog } = await import('../../data/demo-service-catalog');
+				categories = demoServiceCatalog.categories;
+				services = demoServiceCatalog.services;
+				const store = readDemoStore();
+				tariffs = new Map(store.tariffs.map((item) => [item.service_id, item]));
+				fillSettings(store.settings ?? defaultSettings);
+				const note = document.querySelector<HTMLElement>('[data-services-demo-note]');
+				if (note) note.hidden = false;
+			} else if (client) {
+				await loadCatalog();
+				await loadTariffs();
+				const [settings, credentials] = await Promise.all([
+					client.from('provider_settings').select('billing_model, cancellation_window_hours, customer_cancellation_penalty_pct, provider_cancellation_penalty_pct').eq('user_id', userId).maybeSingle(),
+					client.from('provider_credentials').select('id').eq('user_id', userId).eq('kind', 'certification').limit(1),
+				]);
+				if (settings.error) throw settings.error;
+				fillSettings(settings.data ?? defaultSettings);
+				hasCertification = (credentials.data?.length ?? 0) > 0;
+			}
+			renderCatalog();
+			await loadAvailability();
+			if (content) content.hidden = false;
+			if (state) state.hidden = true;
+		} catch {
+			if (state) state.textContent = 'No pudimos cargar tus servicios. Recarga la página.';
+		}
+	}
+
+	await start();
+
+	document.querySelector<HTMLButtonElement>('[data-signout]')?.addEventListener('click', async () => {
+		if (usingDemo) signOutDemo();
+		else if (client) {
+			const { error } = await client.auth.signOut();
+			if (error) { say(tariffMessage, 'No pudimos cerrar la sesión. Inténtalo de nuevo.', true); return; }
+		}
+		window.location.assign('/');
+	});
+</script>

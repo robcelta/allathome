@@ -1,0 +1,203 @@
+---
+import AppSidebar from '../../components/AppSidebar.astro';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+---
+
+<BaseLayout title="Mensajes" description="Habla con profesionales y clientes dentro de All At Home.">
+	<main class="app-shell" data-chat-root>
+		<AppSidebar active="messages" />
+		<section class="app-main">
+			<div class="app-topbar">
+				<a class="mobile-brand" href="/app/"><span class="brand__mark" aria-hidden="true"><img src="/assets/allathome-logo.png" alt="" /></span><strong>allathome</strong></a>
+				<div class="app-topbar__right"><div class="mode-switch" data-mode-switch hidden></div><span class="account-chip"><span class="account-chip__dot"></span><span data-account-label>Cuenta conectada</span></span><button class="button button--quiet button--small" type="button" data-signout>Salir</button></div>
+			</div>
+			<div class="requests-content" data-chat-content hidden>
+				<header class="requests-heading"><div><span class="eyebrow">MENSAJERÍA</span><h1>Mensajes</h1><p>Resuelve tus dudas antes y durante el servicio. Por seguridad no se pueden compartir correos, teléfonos, enlaces ni redes sociales.</p></div></header>
+				<div class="chat-layout">
+					<div class="chat-list" data-chat-list></div>
+					<div class="chat-thread" data-chat-thread hidden>
+						<div class="chat-thread__head" data-chat-title>Conversación</div>
+						<div class="chat-messages" data-chat-messages aria-live="polite"></div>
+						<div>
+							<form class="chat-form" data-chat-form novalidate>
+								<input name="body" type="text" maxlength="2000" required autocomplete="off" placeholder="Escribe un mensaje" aria-label="Mensaje" />
+								<button class="button button--primary" type="submit" data-chat-send>Enviar</button>
+							</form>
+							<p class="chat-hint" data-chat-error role="status" aria-live="polite"></p>
+						</div>
+					</div>
+					<div class="catalog-empty" data-chat-empty hidden>
+						<span class="catalog-empty__icon" aria-hidden="true">✉</span>
+						<h3>Aún no tienes conversaciones.</h3>
+						<p>Abre el perfil de un profesional en el catálogo y pulsa «Escribir» para empezar.</p>
+						<a class="button button--primary" href="/app/explorar/">Explorar servicios <span aria-hidden="true">→</span></a>
+					</div>
+				</div>
+			</div>
+			<div class="app-state-message" data-chat-state role="status" aria-live="polite">Cargando mensajes…</div>
+		</section>
+	</main>
+</BaseLayout>
+
+<script>
+	import { getSupabaseClient } from '../../lib/supabase';
+	import { getDemoUser, signOutDemo } from '../../lib/demo-auth';
+	import { initModeSwitch, modeLabels, resolveActiveMode, type AppMode } from '../../lib/roles';
+	import { friendlyDbError } from '../../lib/format';
+	import type { Tables } from '../../lib/database.types';
+
+	type Conversation = Tables<'conversations'>;
+	type Message = Tables<'messages'>;
+
+	const client = getSupabaseClient();
+	const state = document.querySelector<HTMLElement>('[data-chat-state]');
+	const content = document.querySelector<HTMLElement>('[data-chat-content]');
+	const listEl = document.querySelector<HTMLElement>('[data-chat-list]');
+	const thread = document.querySelector<HTMLElement>('[data-chat-thread]');
+	const titleEl = document.querySelector<HTMLElement>('[data-chat-title]');
+	const messagesEl = document.querySelector<HTMLElement>('[data-chat-messages]');
+	const form = document.querySelector<HTMLFormElement>('[data-chat-form]');
+	const errorEl = document.querySelector<HTMLElement>('[data-chat-error]');
+	const emptyEl = document.querySelector<HTMLElement>('[data-chat-empty]');
+
+	let userId = '';
+	let conversations: Conversation[] = [];
+	let names = new Map<string, string>();
+	let activeId = '';
+	let messages: Message[] = [];
+	let channel: ReturnType<NonNullable<typeof client>['channel']> | null = null;
+
+	function nameOf(conversation: Conversation) {
+		const otherId = conversation.customer_id === userId ? conversation.provider_user_id : conversation.customer_id;
+		return names.get(otherId) ?? (conversation.customer_id === userId ? 'Profesional' : 'Cliente');
+	}
+
+	function renderList() {
+		if (!listEl) return;
+		listEl.replaceChildren();
+		if (emptyEl) emptyEl.hidden = conversations.length > 0;
+		for (const conversation of conversations) {
+			const button = document.createElement('button');
+			button.type = 'button';
+			button.className = `chat-item${conversation.id === activeId ? ' chat-item--active' : ''}`;
+			button.textContent = nameOf(conversation);
+			button.addEventListener('click', () => openConversation(conversation.id));
+			listEl.append(button);
+		}
+	}
+
+	function renderMessages() {
+		if (!messagesEl) return;
+		messagesEl.replaceChildren();
+		for (const message of messages) {
+			const bubble = document.createElement('div');
+			bubble.className = `chat-bubble${message.sender_id === userId ? ' chat-bubble--mine' : ''}`;
+			bubble.textContent = message.body;
+			messagesEl.append(bubble);
+		}
+		messagesEl.scrollTop = messagesEl.scrollHeight;
+	}
+
+	function addMessage(message: Message) {
+		if (messages.some((item) => item.id === message.id)) return;
+		messages = [...messages, message];
+		renderMessages();
+	}
+
+	async function openConversation(id: string) {
+		if (!client) return;
+		activeId = id;
+		const conversation = conversations.find((item) => item.id === id);
+		if (!conversation) return;
+		if (thread) thread.hidden = false;
+		if (titleEl) titleEl.textContent = nameOf(conversation);
+		if (errorEl) errorEl.textContent = '';
+		renderList();
+		const { data, error } = await client.from('messages').select('*').eq('conversation_id', id).order('created_at');
+		if (error) { if (errorEl) errorEl.textContent = 'No pudimos cargar los mensajes.'; return; }
+		messages = data ?? [];
+		renderMessages();
+		if (channel) await client.removeChannel(channel);
+		channel = client.channel(`messages:${id}`)
+			.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `conversation_id=eq.${id}` },
+				(payload) => addMessage(payload.new as Message))
+			.subscribe();
+	}
+
+	form?.addEventListener('submit', async (event) => {
+		event.preventDefault();
+		if (!client || !form || !activeId) return;
+		const input = form.elements.namedItem('body') as HTMLInputElement;
+		const body = input.value.trim();
+		if (!body) return;
+		const send = form.querySelector<HTMLButtonElement>('[data-chat-send]');
+		if (send) send.disabled = true;
+		if (errorEl) errorEl.textContent = '';
+		const { data, error } = await client.from('messages')
+			.insert({ conversation_id: activeId, sender_id: userId, body }).select('*').single();
+		if (send) send.disabled = false;
+		if (error) { if (errorEl) errorEl.textContent = friendlyDbError(error.message); return; }
+		input.value = '';
+		if (data) addMessage(data);
+	});
+
+	async function loadNames() {
+		if (!client || conversations.length === 0) return;
+		const otherIds = [...new Set(conversations.map((item) => (item.customer_id === userId ? item.provider_user_id : item.customer_id)))];
+		const [listings, people] = await Promise.all([
+			client.from('provider_listings').select('user_id, display_name').in('user_id', otherIds),
+			client.rpc('get_counterpart_names', { p_user_ids: otherIds }),
+		]);
+		names = new Map((people.data ?? []).map((item) => [item.user_id, item.display_name]));
+		// Provider listings carry the public display name; prefer it over the short profile name.
+		for (const item of listings.data ?? []) if (item.user_id) names.set(item.user_id, item.display_name);
+	}
+
+	async function start() {
+		if (!client) { if (state) state.textContent = 'Configura Supabase en .env para usar los mensajes.'; return; }
+		const { data: { session } } = await client.auth.getSession();
+		if (!session) {
+			if (import.meta.env.DEV && getDemoUser()) { if (state) state.textContent = 'Los mensajes requieren una cuenta real; las cuentas demo no los tienen.'; return; }
+			window.location.replace('/login/?next=/app/mensajes/');
+			return;
+		}
+		userId = session.user.id;
+		const { data: profile } = await client.from('profiles').select('id, role').eq('id', userId).maybeSingle();
+		if (!profile) { window.location.replace('/app/onboarding/'); return; }
+		const baseRole: AppMode = profile.role === 'provider' ? 'provider' : 'customer';
+		const mode = resolveActiveMode(baseRole);
+		initModeSwitch(baseRole, mode);
+		const label = document.querySelector<HTMLElement>('[data-account-label]');
+		if (label) label.textContent = modeLabels[mode];
+
+		// Customers can open a conversation with a provider from the catalog (?with=<provider user id>).
+		const withId = new URLSearchParams(window.location.search).get('with');
+		if (withId && withId !== userId) {
+			const existing = await client.from('conversations').select('id').eq('customer_id', userId).eq('provider_user_id', withId).maybeSingle();
+			if (!existing.data) {
+				const created = await client.from('conversations').insert({ customer_id: userId, provider_user_id: withId });
+				if (created.error && errorEl) errorEl.textContent = 'No pudimos abrir la conversación con este profesional.';
+			}
+		}
+
+		const { data, error } = await client.from('conversations').select('*').order('last_message_at', { ascending: false, nullsFirst: true });
+		if (error) { if (state) state.textContent = 'No pudimos cargar tus conversaciones.'; return; }
+		conversations = data ?? [];
+		await loadNames();
+		if (content) content.hidden = false;
+		if (state) state.hidden = true;
+		renderList();
+		const target = withId ? conversations.find((item) => item.provider_user_id === withId && item.customer_id === userId) : conversations[0];
+		if (target) await openConversation(target.id);
+	}
+	await start();
+
+	document.querySelector<HTMLButtonElement>('[data-signout]')?.addEventListener('click', async () => {
+		if (client) {
+			const { error } = await client.auth.signOut();
+			if (error) { if (errorEl) errorEl.textContent = 'No pudimos cerrar la sesión.'; return; }
+		}
+		signOutDemo();
+		window.location.assign('/');
+	});
+</script>

@@ -1,0 +1,224 @@
+---
+import AppSidebar from '../../components/AppSidebar.astro';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+---
+
+<BaseLayout title="Solicitar servicio" description="Pide un servicio a un profesional de All At Home.">
+	<main class="app-shell" data-request-root>
+		<AppSidebar active="explore" />
+		<section class="app-main">
+			<div class="app-topbar">
+				<a class="mobile-brand" href="/app/"><span class="brand__mark" aria-hidden="true"><img src="/assets/allathome-logo.png" alt="" /></span><strong>allathome</strong></a>
+				<div class="app-topbar__right"><div class="mode-switch" data-mode-switch hidden></div><span class="account-chip"><span class="account-chip__dot"></span><span data-account-label>Cuenta conectada</span></span><button class="button button--quiet button--small" type="button" data-signout>Salir</button></div>
+			</div>
+			<div class="contract-content" data-request-content hidden>
+				<a class="back-link" href="/app/explorar/">← Volver al catálogo</a>
+				<header class="contract-heading"><span class="eyebrow">UN BUEN SERVICIO EMPIEZA CON LOS DETALLES</span><h1>Cuéntanos qué necesitas.</h1><p>El profesional recibirá tu solicitud y podrá aceptarla o rechazarla.</p></header>
+				<div class="contract-layout" data-request-layout>
+					<form class="contract-form" data-request-form novalidate>
+						<fieldset class="contract-step">
+							<legend>Detalles del servicio</legend>
+							<label class="field"><span>Servicio</span><select name="service_id" required data-service-select></select></label>
+							<label class="field"><span>Describe el trabajo</span><textarea name="description" rows="4" required minlength="10" maxlength="1000" placeholder="Por ejemplo: necesito una limpieza profunda de un apartamento de dos habitaciones."></textarea></label>
+							<div class="contract-fields-row">
+								<label class="field"><span>Fecha</span><input name="date" type="date" required data-date-input /></label>
+								<label class="field"><span>Horario</span><select name="time_slot" required><option value="">Selecciona</option><option>Mañana</option><option>Tarde</option><option>Noche</option></select></label>
+							</div>
+						</fieldset>
+						<fieldset class="contract-step">
+							<legend>¿Dónde?</legend>
+							<div class="contract-fields-row">
+								<label class="field"><span>País</span><select name="country" required><option value="">Selecciona</option><option>Argentina</option><option>Venezuela</option><option>Estados Unidos</option></select></label>
+								<label class="field"><span>Ciudad</span><input name="city" type="text" required autocomplete="address-level2" placeholder="Tu ciudad" /></label>
+							</div>
+							<label class="field"><span>Dirección del servicio</span><input name="address" type="text" required autocomplete="street-address" placeholder="Calle y número" /></label>
+							<label class="terms-field"><input name="accepted_policy" type="checkbox" value="true" required /><span>Entiendo la política de cancelación de este profesional y la acepto. <a href="/legales/" target="_blank" rel="noreferrer">Más información</a>.</span></label>
+							<div class="contract-actions"><button class="button button--primary" type="submit" data-request-submit>Enviar solicitud <span aria-hidden="true">→</span></button></div>
+						</fieldset>
+						<p class="form-message" data-request-message role="status" aria-live="polite"></p>
+					</form>
+					<aside class="contract-summary">
+						<span class="eyebrow">PROFESIONAL SELECCIONADO</span>
+						<div class="contract-summary__provider"><span class="provider-avatar" data-provider-initials>AA</span><div><strong data-provider-name>Profesional</strong><span data-provider-service>Servicio</span></div></div>
+						<p class="contract-summary__location" data-provider-location></p>
+						<p class="contract-summary__experience" data-provider-experience></p>
+						<div class="contract-summary__examples">
+							<p><strong data-price-line>Elige un servicio para ver su tarifa.</strong></p>
+							<p data-policy-line></p>
+							<p data-availability-line></p>
+						</div>
+					</aside>
+				</div>
+				<section class="contract-success" data-request-success hidden role="status" aria-live="polite">
+					<span class="contract-success__icon" aria-hidden="true">✓</span>
+					<span class="eyebrow">SOLICITUD ENVIADA</span>
+					<h2>Tu solicitud fue enviada.</h2>
+					<p>Te avisaremos cuando el profesional la acepte o la rechace. Mientras tanto, puedes escribirle para resolver dudas.</p>
+					<div class="contract-success__actions"><a class="button button--primary" href="/app/solicitudes/">Ver mis solicitudes <span aria-hidden="true">→</span></a><a class="button button--quiet" data-chat-link href="/app/mensajes/">Escribir al profesional</a></div>
+				</section>
+			</div>
+			<div class="app-state-message" data-request-state role="status" aria-live="polite">Cargando…</div>
+		</section>
+	</main>
+</BaseLayout>
+
+<script>
+	import { getSupabaseClient } from '../../lib/supabase';
+	import { signOutDemo, getDemoUser } from '../../lib/demo-auth';
+	import { initModeSwitch, modeLabels, resolveActiveMode, type AppMode } from '../../lib/roles';
+	import { formatPrice, friendlyDbError, slotHours } from '../../lib/format';
+	import { asServerFilled, type ServiceRequestInput } from '../../lib/db-inputs';
+	import type { TablesInsert } from '../../lib/database.types';
+
+	type Tariff = { service_id: string; price: number; currency: string; description: string | null; services: { name: string; price_unit: string } | null };
+
+	const client = getSupabaseClient();
+	const listingId = new URLSearchParams(window.location.search).get('listing');
+	const state = document.querySelector<HTMLElement>('[data-request-state]');
+	const content = document.querySelector<HTMLElement>('[data-request-content]');
+	const layout = document.querySelector<HTMLElement>('[data-request-layout]');
+	const success = document.querySelector<HTMLElement>('[data-request-success]');
+	const form = document.querySelector<HTMLFormElement>('[data-request-form]');
+	const message = document.querySelector<HTMLElement>('[data-request-message]');
+	const select = document.querySelector<HTMLSelectElement>('[data-service-select]');
+	const priceLine = document.querySelector<HTMLElement>('[data-price-line]');
+	const policyLine = document.querySelector<HTMLElement>('[data-policy-line]');
+
+	let userId = '';
+	let providerUserId = '';
+	let tariffs: Tariff[] = [];
+
+	function fail(text: string) {
+		if (state) { state.hidden = false; state.textContent = text; }
+		if (content) content.hidden = true;
+	}
+	function say(text: string, isError = false) {
+		if (!message) return;
+		message.textContent = text;
+		message.className = isError ? 'form-message form-message--error' : 'form-message form-message--success';
+	}
+	function setText(selector: string, value: string) {
+		for (const element of document.querySelectorAll<HTMLElement>(selector)) element.textContent = value;
+	}
+
+	select?.addEventListener('change', () => {
+		const tariff = tariffs.find((item) => item.service_id === select.value);
+		if (!priceLine) return;
+		priceLine.textContent = tariff ? `Tarifa: ${formatPrice(tariff.price, tariff.currency, tariff.services?.price_unit)}` : 'Elige un servicio para ver su tarifa.';
+	});
+
+	async function start() {
+		if (!client) return fail('Configura Supabase en .env para enviar solicitudes.');
+		if (!listingId) return fail('Elige primero un profesional del catálogo.');
+		const { data: { session } } = await client.auth.getSession();
+		if (!session) {
+			if (import.meta.env.DEV && getDemoUser()) return fail('Las solicitudes reales requieren una cuenta real. Las cuentas demo usan el flujo de demostración.');
+			window.location.replace(`/login/?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+			return;
+		}
+		userId = session.user.id;
+
+		const { data: profile } = await client.from('profiles').select('id, role, city, country').eq('id', userId).maybeSingle();
+		if (!profile) { window.location.replace('/app/onboarding/'); return; }
+		const baseRole: AppMode = profile.role === 'provider' ? 'provider' : 'customer';
+		initModeSwitch(baseRole, 'customer');
+		setText('[data-account-label]', modeLabels.customer);
+
+		const { data: listing, error: listingError } = await client.from('provider_listings')
+			.select('application_id, user_id, display_name, service, city, country, experience_years')
+			.eq('application_id', listingId).maybeSingle();
+		if (listingError || !listing?.user_id) return fail('No encontramos a este profesional. Vuelve al catálogo y elige otro perfil.');
+		providerUserId = listing.user_id;
+		if (providerUserId === userId) return fail('No puedes solicitar tu propio servicio.');
+
+		const [tariffResult, settingsResult] = await Promise.all([
+			client.from('provider_services')
+				.select('service_id, price, currency, description, services(name, price_unit)')
+				.eq('provider_user_id', providerUserId).eq('is_active', true),
+			client.from('provider_settings')
+				.select('cancellation_window_hours, customer_cancellation_penalty_pct')
+				.eq('user_id', providerUserId).maybeSingle(),
+		]);
+		if (tariffResult.error) return fail('No pudimos cargar los servicios de este profesional.');
+		tariffs = (tariffResult.data ?? []) as unknown as Tariff[];
+		if (tariffs.length === 0) return fail('Este profesional aún no ha publicado sus servicios y tarifas.');
+
+		const name = listing.display_name;
+		setText('[data-provider-name]', name);
+		setText('[data-provider-service]', listing.service);
+		setText('[data-provider-location]', [listing.city, listing.country].filter(Boolean).join(', '));
+		setText('[data-provider-experience]', listing.experience_years ? `${listing.experience_years} de experiencia` : '');
+		setText('[data-provider-initials]', name.split(/\s+/).filter(Boolean).slice(0, 2).map((part: string) => part[0]?.toUpperCase()).join('') || 'AA');
+		const windowHours = settingsResult.data?.cancellation_window_hours ?? 24;
+		const penalty = settingsResult.data?.customer_cancellation_penalty_pct ?? 50;
+		if (policyLine) policyLine.textContent = `Cancelación: sin penalidad hasta ${windowHours} h antes; después, ${penalty}% de la tarifa.`;
+		const availability = await client.from('provider_availability').select('weekday, start_time, end_time').eq('provider_user_id', providerUserId).order('weekday').order('start_time');
+		const availabilityLine = document.querySelector<HTMLElement>('[data-availability-line]');
+		if (availabilityLine) {
+			const days = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+			const slots = availability.data ?? [];
+			availabilityLine.textContent = slots.length
+				? `Disponible: ${slots.map((slot) => `${days[slot.weekday - 1]} ${slot.start_time.slice(0, 5)}–${slot.end_time.slice(0, 5)}`).join(' · ')}`
+				: '';
+		}
+		const chatLink = document.querySelector<HTMLAnchorElement>('[data-chat-link]');
+		if (chatLink) chatLink.href = `/app/mensajes/?with=${encodeURIComponent(providerUserId)}`;
+
+		if (select) {
+			select.replaceChildren(new Option('Selecciona un servicio', ''));
+			for (const tariff of tariffs) {
+				const option = new Option(`${tariff.services?.name ?? 'Servicio'} · ${formatPrice(tariff.price, tariff.currency, tariff.services?.price_unit)}`, tariff.service_id);
+				select.append(option);
+			}
+		}
+		if (form) {
+			(form.elements.namedItem('city') as HTMLInputElement).value = profile.city ?? '';
+			(form.elements.namedItem('country') as HTMLSelectElement).value = profile.country ?? '';
+			(form.elements.namedItem('date') as HTMLInputElement).min = new Date().toISOString().slice(0, 10);
+		}
+		if (content) content.hidden = false;
+		if (state) state.hidden = true;
+	}
+
+	form?.addEventListener('submit', async (event) => {
+		event.preventDefault();
+		if (!form || !client || !form.reportValidity()) return;
+		const values = new FormData(form);
+		const slot = String(values.get('time_slot'));
+		const scheduled = new Date(`${String(values.get('date'))}T${slotHours[slot] ?? '09:00'}:00`);
+		if (Number.isNaN(scheduled.getTime()) || scheduled.getTime() <= Date.now()) {
+			say('Elige una fecha y un horario futuros.', true);
+			return;
+		}
+		const submit = form.querySelector<HTMLButtonElement>('[data-request-submit]');
+		if (submit) submit.disabled = true;
+		say('');
+		const input: ServiceRequestInput = {
+			customer_id: userId,
+			provider_user_id: providerUserId,
+			service_id: String(values.get('service_id')),
+			description: String(values.get('description')).trim(),
+			city: String(values.get('city')).trim(),
+			country: String(values.get('country')),
+			address: String(values.get('address')).trim(),
+			scheduled_at: scheduled.toISOString(),
+			time_slot: slot,
+		};
+		const { error } = await client.from('service_requests').insert(asServerFilled<ServiceRequestInput, TablesInsert<'service_requests'>>(input));
+		if (submit) submit.disabled = false;
+		if (error) { say(friendlyDbError(error.message), true); return; }
+		if (layout) layout.hidden = true;
+		if (success) success.hidden = false;
+	});
+
+	await start();
+
+	document.querySelector<HTMLButtonElement>('[data-signout]')?.addEventListener('click', async () => {
+		if (client) {
+			const { error } = await client.auth.signOut();
+			if (error) { say('No pudimos cerrar la sesión. Inténtalo de nuevo.', true); return; }
+		}
+		signOutDemo();
+		window.location.assign('/');
+	});
+</script>

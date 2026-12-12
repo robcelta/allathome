@@ -1,0 +1,133 @@
+---
+import AppSidebar from '../../components/AppSidebar.astro';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+---
+
+<BaseLayout title="Mi espacio" description="Tu espacio personal en All At Home.">
+	<main class="app-shell" data-app-root>
+		<AppSidebar active="dashboard" />
+		<section class="app-main">
+			<div class="app-topbar">
+				<a class="mobile-brand" href="/"><span class="brand__mark" aria-hidden="true"><img src="/assets/allathome-logo.png" alt="" /></span><strong>allathome</strong></a>
+				<div class="app-topbar__right"><div class="mode-switch" data-mode-switch hidden></div><span class="account-chip"><span class="account-chip__dot"></span><span data-account-label>Cuenta conectada</span></span><button class="button button--quiet button--small" type="button" data-signout>Salir</button></div>
+			</div>
+			<div class="dashboard-content" data-dashboard-content hidden>
+				<div class="dashboard-welcome"><div><span class="eyebrow">TU ESPACIO ALL AT HOME</span><h1>Hola, <span data-user-name>qué bueno verte</span> <span class="wave" aria-hidden="true">✦</span></h1><p>Un lugar para organizar lo que necesitas y lo que sabes hacer.</p></div><a class="button button--primary" href="/app/explorar/">Explorar servicios <span aria-hidden="true">→</span></a></div>
+				<div class="dashboard-banner"><div class="dashboard-banner__icon" aria-hidden="true">✦</div><div><strong>Tu cuenta está lista. Vamos paso a paso.</strong><p>Completa tu información para preparar tu espacio personal.</p></div><a class="text-link" href="/app/onboarding/">Revisar mi perfil <span aria-hidden="true">→</span></a></div>
+				<div class="dashboard-grid">
+					<section class="dashboard-card dashboard-card--main" data-provider-panel hidden>
+						<div class="dashboard-card__top"><div><span class="eyebrow">ESPACIO DE PROFESIONAL</span><h2>Haz crecer tu oficio.</h2></div><span class="status-pill status-pill--pending">En preparación</span></div>
+						<p>Completa tu solicitud para que podamos revisar y publicar tu perfil en el catálogo.</p>
+						<div class="dashboard-empty"><span class="empty-illustration" aria-hidden="true">✦</span><strong>Termina tu solicitud de prestador</strong><span>Al enviarla, guardaremos tus datos y documentos de forma privada. Los perfiles aparecen en el catálogo después de la aprobación.</span></div>
+						<a class="button button--secondary" href="/app/onboarding/">Completar información inicial <span aria-hidden="true">→</span></a>
+						<a class="text-link dashboard-card__requests-link" href="/app/solicitudes/">Ver solicitudes recibidas <span aria-hidden="true">→</span></a>
+					</section>
+					<section class="dashboard-card dashboard-card--main" data-customer-panel hidden>
+						<div class="dashboard-card__top"><div><span class="eyebrow">ESPACIO DE CLIENTE</span><h2>¿Qué necesitas resolver?</h2></div><span class="status-pill">Cuenta activa</span></div>
+						<p>Explora categorías y encuentra profesionales aprobados en tu zona.</p>
+						<div class="dashboard-empty"><span class="empty-illustration empty-illustration--blue" aria-hidden="true">⌂</span><strong>Tu espacio empieza aquí</strong><span>Revisa el catálogo por servicio o ciudad. Solo mostramos perfiles que completaron la revisión.</span></div>
+						<a class="button button--secondary" href="/app/explorar/">Ver categorías de servicio <span aria-hidden="true">→</span></a>
+						<a class="text-link dashboard-card__requests-link" href="/app/solicitudes/">Ver mis solicitudes <span aria-hidden="true">→</span></a>
+					</section>
+					<aside class="dashboard-card dashboard-card--side"><span class="eyebrow">TU PERFIL</span><div class="profile-mini"><span class="profile-avatar" data-avatar-initials>AA</span><div><strong data-profile-name>Mi cuenta</strong><span data-profile-city>Completa tu perfil</span></div></div><div class="profile-progress"><div><span>Información básica</span><strong data-profile-progress>En progreso</strong></div><div class="progress-track"><span data-profile-progress-bar></span></div></div><a class="text-link" href="/app/onboarding/">Editar perfil <span aria-hidden="true">→</span></a><div class="notice-card"><span aria-hidden="true">ⓘ</span><p>El catálogo muestra perfiles aprobados. Las solicitudes y reservas se incorporarán en una fase posterior.</p></div></aside>
+				</div>
+				<p class="dashboard-footnote">Los paneles de cuenta son una primera base de interfaz. El acceso a datos del marketplace debe protegerse con políticas RLS en Supabase.</p>
+			</div>
+			<div class="app-state-message" data-app-state role="status" aria-live="polite">Revisando tu sesión…</div>
+		</section>
+	</main>
+</BaseLayout>
+
+<script>
+	import { getSupabaseClient } from '../../lib/supabase';
+	import { getDemoUser, isDemoAuthAvailable, signOutDemo } from '../../lib/demo-auth';
+	import { initModeSwitch, modeLabels, resolveActiveMode, type AppMode } from '../../lib/roles';
+
+	const root = document.querySelector<HTMLElement>('[data-app-root]');
+	const state = document.querySelector<HTMLElement>('[data-app-state]');
+	const content = document.querySelector<HTMLElement>('[data-dashboard-content]');
+	const client = getSupabaseClient();
+	const demoUser = import.meta.env.DEV ? getDemoUser() : null;
+	const demoMode = Boolean(demoUser) || (!client && isDemoAuthAvailable());
+	let activeDemoSession = false;
+
+	function showWorkspace(user: { email?: string; user_metadata?: Record<string, unknown> }, profile?: Record<string, unknown> | null) {
+		const metadata = user.user_metadata ?? {};
+		if (metadata.onboarding_completed !== true) {
+			window.location.replace('/app/onboarding/');
+			return;
+		}
+		const name = String(profile?.full_name ?? metadata.full_name ?? user.email?.split('@')[0] ?? '');
+		const city = [profile?.city ?? metadata.city, profile?.country ?? metadata.country].filter(Boolean).join(', ');
+		const baseRole: AppMode = profile
+			? profile.role === 'provider' ? 'provider' : 'customer'
+			: metadata.intended_role === 'provider' ? 'provider' : 'customer';
+		const role = resolveActiveMode(baseRole);
+		initModeSwitch(baseRole, role);
+		const nameParts = name.split(/\s+/).filter(Boolean);
+		const initials = nameParts.slice(0, 2).map((part: string) => part[0]?.toUpperCase()).join('') || 'AA';
+		for (const element of document.querySelectorAll<HTMLElement>('[data-user-name]')) element.textContent = name.split(' ')[0] || 'qué bueno verte';
+		for (const element of document.querySelectorAll<HTMLElement>('[data-profile-name]')) element.textContent = name || 'Mi cuenta';
+		for (const element of document.querySelectorAll<HTMLElement>('[data-profile-city]')) element.textContent = city || 'Añade tu ciudad';
+		for (const element of document.querySelectorAll<HTMLElement>('[data-avatar-initials]')) element.textContent = initials;
+		for (const element of document.querySelectorAll<HTMLElement>('[data-account-label]')) element.textContent = modeLabels[role];
+		const panel = document.querySelector<HTMLElement>(role === 'provider' ? '[data-provider-panel]' : '[data-customer-panel]');
+		if (panel) panel.hidden = false;
+		if (content) content.hidden = false;
+		if (state) state.hidden = true;
+		if (root) root.dataset.role = role;
+	}
+
+	if (client) {
+		const { data: { session }, error } = await client.auth.getSession();
+		if (error || !session) {
+			if (demoUser) {
+				activeDemoSession = true;
+				showWorkspace(demoUser);
+			} else {
+				window.location.replace('/login/?next=/app/');
+			}
+		} else {
+			const { data: profile, error: profileError } = await client.from('profiles')
+				.select('id, role, full_name, email, phone, country, city')
+				.eq('id', session.user.id)
+				.maybeSingle();
+			if (profileError || !profile) {
+				window.location.replace('/app/onboarding/');
+			} else {
+				showWorkspace(session.user, profile);
+			}
+		}
+	} else if (demoMode) {
+		if (!demoUser) window.location.replace('/login/?next=/app/');
+		else {
+			activeDemoSession = true;
+			showWorkspace(demoUser);
+		}
+	} else if (state) {
+		state.textContent = 'Configura Supabase en .env para iniciar sesión y abrir tu espacio.';
+	}
+
+	const signout = document.querySelector<HTMLButtonElement>('[data-signout]');
+	signout?.addEventListener('click', async () => {
+		signout.disabled = true;
+		let error: Error | null = null;
+		if (activeDemoSession) {
+			signOutDemo();
+		} else if (client) {
+			const result = await client.auth.signOut();
+			error = result.error;
+		} else {
+			error = new Error('No hay una sesión activa.');
+		}
+		if (error) {
+			signout.disabled = false;
+			if (state) {
+				state.hidden = false;
+				state.textContent = 'No pudimos cerrar la sesión. Inténtalo de nuevo.';
+			}
+			return;
+		}
+		window.location.assign('/');
+	});
+</script>

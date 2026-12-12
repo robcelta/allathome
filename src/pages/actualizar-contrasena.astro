@@ -1,0 +1,84 @@
+---
+import Brand from '../components/Brand.astro';
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+
+<BaseLayout title="Actualizar contraseña" description="Elige una contraseña nueva para tu cuenta de All At Home.">
+	<main class="auth-page auth-page--single">
+		<section class="auth-content auth-content--single">
+			<div class="auth-card auth-card--recovery" data-password-root>
+				<Brand />
+				<div class="auth-card__heading auth-card__heading--spaced">
+					<span class="eyebrow">RECUPERAR ACCESO</span>
+					<h1>Elige una contraseña nueva</h1>
+					<p>Usa al menos 8 caracteres para proteger tu cuenta.</p>
+				</div>
+				<form class="auth-form" data-password-form novalidate>
+					<label class="field"><span>Nueva contraseña</span><input name="password" type="password" autocomplete="new-password" minlength="8" required placeholder="Mínimo 8 caracteres" /></label>
+					<label class="field"><span>Repite la contraseña</span><input name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required placeholder="Escríbela nuevamente" /></label>
+					<p class="form-message" data-password-message role="status" aria-live="polite"></p>
+					<button class="button button--primary button--full" type="submit">Guardar contraseña <span aria-hidden="true">→</span></button>
+				</form>
+				<a class="auth-switch auth-switch--link" href="/login/">← Volver a ingresar</a>
+			</div>
+		</section>
+	</main>
+</BaseLayout>
+
+<script>
+	import { getSupabaseClient } from '../lib/supabase';
+
+	const client = getSupabaseClient();
+	const form = document.querySelector<HTMLFormElement>('[data-password-form]');
+	const message = form?.querySelector<HTMLElement>('[data-password-message]');
+	let recoverySessionReady = false;
+
+	if (!client) {
+		if (message) {
+			message.textContent = 'Falta configurar Supabase para actualizar tu contraseña.';
+			message.classList.add('form-message--error');
+		}
+	} else {
+		const { data: { session }, error } = await client.auth.getSession();
+		recoverySessionReady = Boolean(session) && !error;
+		if (!recoverySessionReady && message) {
+			message.textContent = 'El enlace no es válido o ya venció. Solicita uno nuevo para continuar.';
+			message.classList.add('form-message--error');
+		}
+	}
+
+	form?.addEventListener('submit', async (event) => {
+		event.preventDefault();
+		if (!client || !form || !message) return;
+		message.textContent = '';
+		message.className = 'form-message';
+		if (!form.reportValidity()) return;
+		const values = new FormData(form);
+		const password = String(values.get('password') ?? '');
+		const confirmation = String(values.get('confirmPassword') ?? '');
+		if (!recoverySessionReady) {
+			message.textContent = 'Solicita un nuevo enlace de recuperación para continuar.';
+			message.classList.add('form-message--error');
+			return;
+		}
+		if (password !== confirmation) {
+			message.textContent = 'Las contraseñas no coinciden.';
+			message.classList.add('form-message--error');
+			return;
+		}
+		const button = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+		if (button) button.disabled = true;
+		try {
+			const { error } = await client.auth.updateUser({ password });
+			if (error) throw error;
+			message.textContent = 'Contraseña actualizada. Ya puedes ingresar.';
+			message.classList.add('form-message--success');
+			form.reset();
+		} catch (error) {
+			message.textContent = error instanceof Error ? error.message : 'No pudimos actualizar la contraseña.';
+			message.classList.add('form-message--error');
+		} finally {
+			if (button) button.disabled = false;
+		}
+	});
+</script>

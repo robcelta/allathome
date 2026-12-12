@@ -1,0 +1,14 @@
+---
+interface Props {
+	compact?: boolean;
+}
+
+const { compact = false } = Astro.props;
+---
+
+<a class="brand" href="/" aria-label="All At Home, inicio">
+	<span class="brand__mark" aria-hidden="true">
+		<img src="/assets/allathome-logo.png" alt="" />
+	</span>
+	{!compact && <span class="brand__name">allathome</span>}
+</a>

@@ -1,0 +1,20 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import PublicHeader from '../components/PublicHeader.astro';
+---
+
+<BaseLayout title="Información legal" description="Condiciones del servicio de All At Home.">
+	<PublicHeader />
+	<main class="legal-page" style="max-width: 720px; margin: 0 auto; padding: 56px 20px;">
+		<span class="eyebrow">LEGALES</span>
+		<h1>Condiciones del servicio</h1>
+		<p>Estamos preparando los términos finales. Mientras tanto, estas son las reglas provisionales de la plataforma.</p>
+		<h2>Cancelaciones</h2>
+		<ul>
+			<li>Cada profesional define su política de cancelación: la ventana de horas sin penalidad y los porcentajes aplicables.</li>
+			<li>Por defecto, cancelar con más de 24 horas de antelación no tiene penalidad.</li>
+			<li>Cancelar con menos tiempo, o no presentarse, aplica la penalidad definida por el profesional, tanto a clientes como a profesionales.</li>
+		</ul>
+		<p class="field-help">Este texto es provisional y se reemplazará por los términos legales definitivos.</p>
+	</main>
+</BaseLayout>

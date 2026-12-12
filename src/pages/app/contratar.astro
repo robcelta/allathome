@@ -1,0 +1,258 @@
+---
+import AppSidebar from '../../components/AppSidebar.astro';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+---
+
+<BaseLayout title="Solicitar servicio" description="Prepara una solicitud de servicio para All At Home.">
+	<main class="app-shell" data-contract-root>
+		<AppSidebar active="explore" />
+		<section class="app-main">
+			<div class="app-topbar">
+				<a class="mobile-brand" href="/app/"><span class="brand__mark" aria-hidden="true"><img src="/assets/allathome-logo.png" alt="" /></span><strong>allathome</strong></a>
+				<div class="app-topbar__right"><div class="mode-switch" data-mode-switch hidden></div><span class="account-chip"><span class="account-chip__dot"></span><span data-account-label>Cuenta conectada</span></span><button class="button button--quiet button--small" type="button" data-signout>Salir</button></div>
+			</div>
+			<div class="contract-content" data-contract-content hidden>
+				<a class="back-link" href="/app/explorar/">← Volver al catálogo</a>
+				<div class="contract-demo-notice"><span aria-hidden="true">✦</span><p><strong>Solicitud de demostración.</strong> No se enviará al prestador ni se guardará en Supabase o HubSpot.</p></div>
+				<header class="contract-heading"><span class="eyebrow">UN BUEN SERVICIO EMPIEZA CON LOS DETALLES</span><h1>Cuéntanos qué necesitas.</h1><p>Prepara una solicitud de ejemplo para ver cómo funciona el proceso.</p></header>
+				<div class="contract-layout" data-contract-layout>
+					<form class="contract-form" data-contract-form novalidate>
+						<div class="contract-progress"><span data-contract-step-label>PASO 1 DE 2</span><span data-contract-step-title>Detalles del servicio</span></div>
+						<div class="progress-track"><span data-contract-progress></span></div>
+						<fieldset class="contract-step" data-contract-step="1">
+							<legend>Cuéntanos qué trabajo necesitas</legend>
+							<label class="field"><span>Servicio</span><input name="service" type="text" readonly data-contract-service /></label>
+							<label class="field"><span>Describe el trabajo</span><textarea name="description" rows="4" required minlength="10" placeholder="Por ejemplo: necesito una limpieza profunda de un apartamento de dos habitaciones."></textarea></label>
+							<div class="contract-fields-row">
+								<label class="field"><span>Fecha preferida</span><input name="desired_date" type="date" required data-contract-date /></label>
+								<label class="field"><span>Horario preferido</span><select name="desired_time" required><option value="">Selecciona</option><option>Mañana</option><option>Tarde</option><option>Noche</option><option>Flexible</option></select></label>
+							</div>
+							<button class="button button--primary button--full" type="button" data-contract-next>Continuar <span aria-hidden="true">→</span></button>
+						</fieldset>
+						<fieldset class="contract-step" data-contract-step="2" hidden>
+							<legend>¿Dónde coordinamos?</legend>
+							<label class="field"><span>Nombre de contacto</span><input name="customer_name" type="text" required minlength="2" autocomplete="name" placeholder="Tu nombre" /></label>
+							<label class="field"><span>Teléfono</span><input name="phone" type="tel" required autocomplete="tel" placeholder="Tu número de contacto" /></label>
+							<div class="contract-fields-row">
+								<label class="field"><span>País</span><select name="country" required><option value="">Selecciona</option><option>Argentina</option><option>Venezuela</option><option>Estados Unidos</option></select></label>
+								<label class="field"><span>Ciudad</span><input name="city" type="text" required autocomplete="address-level2" placeholder="Tu ciudad" /></label>
+							</div>
+							<label class="field"><span>Dirección del servicio</span><input name="address" type="text" required autocomplete="street-address" placeholder="Calle y número" /></label>
+							<label class="terms-field"><input name="demo_consent" type="checkbox" value="true" required /><span>Entiendo que es una demostración y que esta solicitud no se enviará a una persona real.</span></label>
+							<div class="contract-actions"><button class="button button--quiet" type="button" data-contract-back>← Atrás</button><button class="button button--primary" type="submit">Confirmar solicitud demo <span aria-hidden="true">→</span></button></div>
+						</fieldset>
+						<p class="form-message" data-contract-message role="status" aria-live="polite"></p>
+					</form>
+					<aside class="contract-summary" data-provider-summary>
+						<span class="eyebrow">PROFESIONAL SELECCIONADO</span>
+						<div class="contract-summary__provider"><span class="provider-avatar" data-provider-initials>AA</span><div><strong data-provider-name>Profesional</strong><span data-provider-service>Servicio</span></div></div>
+						<p class="contract-summary__location" data-provider-location></p>
+						<p class="contract-summary__experience" data-provider-experience></p>
+						<div class="contract-summary__examples" data-provider-examples></div>
+					</aside>
+				</div>
+				<section class="contract-success" data-contract-success hidden role="status" aria-live="polite">
+					<span class="contract-success__icon" aria-hidden="true">✓</span>
+					<span class="eyebrow">DEMO COMPLETADA</span>
+					<h2>Tu solicitud de ejemplo está lista.</h2>
+					<p>Referencia <strong data-request-id></strong>. No se contactó a nadie ni se guardaron datos en Supabase.</p>
+					<div class="contract-success__actions"><a class="button button--primary" href="/app/solicitudes/">Ver mis solicitudes <span aria-hidden="true">→</span></a><a class="button button--quiet" href="/app/explorar/">Volver al catálogo</a></div>
+				</section>
+			</div>
+			<div class="app-state-message" data-contract-state role="status" aria-live="polite">Cargando solicitud…</div>
+		</section>
+	</main>
+</BaseLayout>
+
+<script>
+	import { getSupabaseClient } from '../../lib/supabase';
+	import { getDemoUser, isDemoAuthAvailable, signOutDemo } from '../../lib/demo-auth';
+	import { initModeSwitch } from '../../lib/roles';
+	import { createDemoRequest } from '../../lib/demo-requests';
+
+	const client = getSupabaseClient();
+	const localDemoUser = import.meta.env.DEV ? getDemoUser() : null;
+	const root = document.querySelector<HTMLElement>('[data-contract-root]');
+	const content = document.querySelector<HTMLElement>('[data-contract-content]');
+	const state = document.querySelector<HTMLElement>('[data-contract-state]');
+	const layout = document.querySelector<HTMLElement>('[data-contract-layout]');
+	const form = document.querySelector<HTMLFormElement>('[data-contract-form]');
+	const message = document.querySelector<HTMLElement>('[data-contract-message]');
+	const success = document.querySelector<HTMLElement>('[data-contract-success]');
+	const roleLabel = document.querySelector<HTMLElement>('[data-account-label]');
+	const providerId = new URLSearchParams(window.location.search).get('provider');
+	let currentUserId = '';
+	let currentUserName = '';
+	let provider: Record<string, unknown> | null = null;
+	let currentStep = 1;
+	let activeDemoSession = false;
+	let accountReady = false;
+
+	function showError(text: string) {
+		if (state) state.textContent = text;
+		if (content) content.hidden = true;
+		if (state) state.hidden = false;
+	}
+
+	function fillCustomerFields(values: { name?: string; phone?: string; city?: string; country?: string }) {
+		if (!form) return;
+		const name = form.elements.namedItem('customer_name') as HTMLInputElement | null;
+		const phone = form.elements.namedItem('phone') as HTMLInputElement | null;
+		const city = form.elements.namedItem('city') as HTMLInputElement | null;
+		const country = form.elements.namedItem('country') as HTMLSelectElement | null;
+		if (name) name.value = values.name ?? '';
+		if (phone) phone.value = values.phone ?? '';
+		if (city) city.value = values.city ?? '';
+		if (country && values.country) country.value = values.country;
+	}
+
+	function showStep(step: number) {
+		currentStep = step;
+		for (const panel of document.querySelectorAll<HTMLElement>('[data-contract-step]')) {
+			panel.hidden = Number(panel.dataset.contractStep) !== step;
+		}
+		const label = document.querySelector<HTMLElement>('[data-contract-step-label]');
+		const title = document.querySelector<HTMLElement>('[data-contract-step-title]');
+		const progress = document.querySelector<HTMLElement>('[data-contract-progress]');
+		if (label) label.textContent = `PASO ${step} DE 2`;
+		if (title) title.textContent = step === 1 ? 'Detalles del servicio' : 'Ubicación y contacto';
+		if (progress) progress.style.width = step === 1 ? '50%' : '100%';
+	}
+
+	function validateCurrentStep() {
+		const panel = document.querySelector<HTMLElement>(`[data-contract-step="${currentStep}"]`);
+		if (!panel) return false;
+		return Array.from(panel.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('[required]'))
+			.every((field) => field.reportValidity());
+	}
+
+	if (client) {
+		const { data: { session }, error } = await client.auth.getSession();
+		if (error || !session) {
+			if (localDemoUser) {
+				initModeSwitch(localDemoUser.user_metadata.intended_role === 'provider' ? 'provider' : 'customer', 'customer');
+				activeDemoSession = true;
+				accountReady = true;
+				currentUserId = localDemoUser.id;
+				currentUserName = String(localDemoUser.user_metadata.full_name ?? 'Cliente Demo');
+				fillCustomerFields({ name: currentUserName, city: String(localDemoUser.user_metadata.city ?? ''), country: String(localDemoUser.user_metadata.country ?? '') });
+				if (roleLabel) roleLabel.textContent = 'Espacio de cliente';
+			} else {
+				window.location.replace(`/login/?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+			}
+		} else {
+			const { data: profile } = await client.from('profiles')
+				.select('id, role, full_name, phone, city, country')
+				.eq('id', session.user.id)
+				.maybeSingle();
+			if (!profile) {
+				window.location.replace('/app/onboarding/');
+			} else {
+				initModeSwitch(profile.role === 'provider' ? 'provider' : 'customer', 'customer');
+				accountReady = true;
+				currentUserId = session.user.id;
+				currentUserName = profile.full_name;
+				fillCustomerFields({ name: profile.full_name, phone: profile.phone ?? '', city: profile.city ?? '', country: profile.country ?? '' });
+				if (roleLabel) roleLabel.textContent = 'Espacio de cliente';
+			}
+		}
+	} else if (localDemoUser && isDemoAuthAvailable()) {
+		{
+			initModeSwitch(localDemoUser.user_metadata.intended_role === 'provider' ? 'provider' : 'customer', 'customer');
+			activeDemoSession = true;
+			accountReady = true;
+			currentUserId = localDemoUser.id;
+			currentUserName = String(localDemoUser.user_metadata.full_name ?? 'Cliente Demo');
+			fillCustomerFields({ name: currentUserName, city: String(localDemoUser.user_metadata.city ?? ''), country: String(localDemoUser.user_metadata.country ?? '') });
+			if (roleLabel) roleLabel.textContent = 'Espacio de cliente';
+		}
+	} else {
+		window.location.replace(`/login/?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+	}
+
+	if (accountReady) {
+		if (!import.meta.env.DEV) {
+			showError('Este flujo de contratación está disponible solo como demostración local.');
+		} else if (!providerId) {
+			showError('Elige primero un prestador del catálogo de demostración.');
+		} else {
+			const { demoProviderListings } = await import('../../data/demo-provider-listings');
+			provider = demoProviderListings.find((item) => item.application_id === providerId) ?? null;
+			if (!provider) {
+				showError('No encontramos ese prestador de demostración. Vuelve al catálogo y elige otro perfil.');
+			} else if (provider.provider_user_id === currentUserId) {
+				showError('No puedes solicitar tu propio servicio. Elige otro prestador del catálogo.');
+			} else {
+			const providerName = String(provider.display_name);
+			for (const element of document.querySelectorAll<HTMLElement>('[data-provider-name]')) element.textContent = providerName;
+			for (const element of document.querySelectorAll<HTMLElement>('[data-provider-service]')) element.textContent = String(provider.service);
+			for (const element of document.querySelectorAll<HTMLElement>('[data-provider-location]')) element.textContent = [provider.city, provider.country].filter(Boolean).join(', ');
+			for (const element of document.querySelectorAll<HTMLElement>('[data-provider-experience]')) element.textContent = `${String(provider.experience_years)} de experiencia`;
+			const initials = providerName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || 'AA';
+			for (const element of document.querySelectorAll<HTMLElement>('[data-provider-initials]')) element.textContent = initials;
+			const examples = document.querySelector<HTMLElement>('[data-provider-examples]');
+			if (examples && Array.isArray(provider.projectExamples)) {
+				for (const project of provider.projectExamples) {
+					const row = document.createElement('p');
+					row.textContent = String(project.title);
+					examples.append(row);
+				}
+			}
+			if (content) content.hidden = false;
+			if (state) state.hidden = true;
+			const serviceInput = form?.elements.namedItem('service') as HTMLInputElement | null;
+			if (serviceInput) serviceInput.value = String(provider.service);
+			const dateInput = form?.elements.namedItem('desired_date') as HTMLInputElement | null;
+			if (dateInput) dateInput.min = new Date().toISOString().slice(0, 10);
+			showStep(1);
+			}
+		}
+	}
+
+	document.querySelector<HTMLButtonElement>('[data-contract-next]')?.addEventListener('click', () => {
+		if (!validateCurrentStep()) return;
+		showStep(2);
+	});
+	document.querySelector<HTMLButtonElement>('[data-contract-back]')?.addEventListener('click', () => showStep(1));
+
+	form?.addEventListener('submit', (event) => {
+		event.preventDefault();
+		if (!form || !message || !provider || !validateCurrentStep()) return;
+		const values = new FormData(form);
+		try {
+			const request = createDemoRequest({
+				customer_id: currentUserId,
+				customer_name: String(values.get('customer_name') ?? currentUserName).trim(),
+				provider_user_id: String(provider.provider_user_id),
+				provider_listing_id: String(provider.application_id),
+				provider_name: String(provider.display_name),
+				service: String(provider.service),
+				description: String(values.get('description') ?? '').trim(),
+				city: String(values.get('city') ?? '').trim(),
+				country: String(values.get('country') ?? ''),
+				address: String(values.get('address') ?? '').trim(),
+				desired_date: String(values.get('desired_date') ?? ''),
+				desired_time: String(values.get('desired_time') ?? ''),
+			});
+			const requestId = document.querySelector<HTMLElement>('[data-request-id]');
+			if (requestId) requestId.textContent = request.id;
+			if (layout) layout.hidden = true;
+			if (success) success.hidden = false;
+		} catch {
+			message.textContent = 'No pudimos guardar la solicitud demo en esta pestaña. Inténtalo de nuevo.';
+			message.classList.add('form-message--error');
+		}
+	});
+
+	document.querySelector<HTMLButtonElement>('[data-signout]')?.addEventListener('click', async () => {
+		if (activeDemoSession) signOutDemo();
+		else if (client) {
+			const { error } = await client.auth.signOut();
+			if (error) {
+				if (message) message.textContent = 'No pudimos cerrar la sesión. Inténtalo de nuevo.';
+				return;
+			}
+		}
+		window.location.assign('/');
+	});
+</script>

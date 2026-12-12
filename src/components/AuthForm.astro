@@ -1,0 +1,211 @@
+---
+interface Props {
+	mode: 'login' | 'register';
+}
+
+const { mode } = Astro.props;
+const isRegister = mode === 'register';
+---
+
+<form class="auth-form" data-auth-form data-mode={mode} novalidate>
+	{isRegister && (
+		<label class="field">
+			<span>Nombre y apellido</span>
+			<input name="fullName" type="text" autocomplete="name" placeholder="Tu nombre completo" required minlength="2" />
+		</label>
+	)}
+	<label class="field">
+		<span>Correo electrónico</span>
+		<input name="email" type="email" autocomplete="email" placeholder="tu@correo.com" required />
+	</label>
+	<label class="field">
+		<span>Contraseña</span>
+		<input name="password" type="password" autocomplete={isRegister ? 'new-password' : 'current-password'} placeholder="Mínimo 8 caracteres" required minlength="8" />
+	</label>
+	{isRegister && (
+		<fieldset class="role-picker">
+			<legend>¿Cómo quieres usar All At Home?</legend>
+			<label class="role-option">
+				<input type="radio" name="role" value="customer" checked />
+				<span class="role-option__icon" aria-hidden="true">⌂</span>
+				<span><strong>Busco un servicio</strong><small>Encuentra profesionales para tu hogar.</small></span>
+			</label>
+			<label class="role-option">
+				<input type="radio" name="role" value="provider" />
+				<span class="role-option__icon" aria-hidden="true">✦</span>
+				<span><strong>Ofrezco servicios</strong><small>Conecta tu oficio con nuevos clientes.</small></span>
+			</label>
+		</fieldset>
+	)}
+	{!isRegister && import.meta.env.DEV && (
+		<aside class="demo-access" data-demo-access hidden>
+			<div class="demo-access__heading"><span aria-hidden="true">✦</span><strong>Accesos de prueba local</strong></div>
+			<p>Contraseña para todas las cuentas: <code>demo1234</code></p>
+			<div><span>Cliente</span><code>cliente@allathome.test</code></div>
+			<div><span>Profesional · Lucía</span><code>profesional@allathome.test</code></div>
+			<div><span>Profesional · Mateo</span><code>mateo@allathome.test</code></div>
+			<small>Solo para desarrollo. No crea cuentas reales ni guarda contraseñas.</small>
+		</aside>
+	)}
+	<p class="form-message" data-auth-message role="status" aria-live="polite"></p>
+	<button class="button button--primary button--full" type="submit" data-submit-button>
+		{isRegister ? 'Crear mi cuenta' : 'Ingresar'} <span aria-hidden="true">→</span>
+	</button>
+	<div class="auth-divider" data-google-divider hidden><span>o continúa con</span></div>
+	<button class="google-button" type="button" data-google-auth hidden>
+		<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.25 5.48-4.72 7.18l7.62 5.91c4.45-4.11 7.14-10.17 7.14-17.56Z"/><path fill="#FBBC05" d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.13.75-4.59l-7.98-6.2A23.9 23.9 0 0 0 0 24c0 3.89.93 7.58 2.56 10.78l7.97-6.19Z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.89l-7.62-5.91c-2.12 1.42-4.83 2.27-8.29 2.27-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"/></svg>
+		<span>Continuar con Google</span>
+	</button>
+	<p class="google-disabled-note" data-google-disabled-note hidden>El proveedor de Google aún no está habilitado en Supabase.</p>
+	{!isRegister && <a class="auth-form__forgot" href="/recuperar/">¿Olvidaste tu contraseña?</a>}
+	<p class="auth-form__legal">
+		Al continuar, aceptas nuestros <a href="https://www.allathome.app/terminos-y-condiciones" target="_blank" rel="noreferrer">Términos</a> y <a href="https://www.allathome.app/privacidad" target="_blank" rel="noreferrer">Política de privacidad</a>.
+	</p>
+</form>
+
+<script>
+	import { getSupabaseClient } from '../lib/supabase';
+	import { createDemoUser, isDemoAuthAvailable, signInDemo, signOutDemo } from '../lib/demo-auth';
+
+	const forms = document.querySelectorAll<HTMLFormElement>('[data-auth-form]');
+	const requestedRole = new URLSearchParams(window.location.search).get('role');
+	const demoAccess = document.querySelector<HTMLElement>('[data-demo-access]');
+	const googleButton = document.querySelector<HTMLButtonElement>('[data-google-auth]');
+	const googleDivider = document.querySelector<HTMLElement>('[data-google-divider]');
+	const googleDisabledNote = document.querySelector<HTMLElement>('[data-google-disabled-note]');
+	const googleEnabled = import.meta.env.PUBLIC_SUPABASE_GOOGLE_ENABLED === 'true';
+	const supabaseClient = getSupabaseClient();
+	if (import.meta.env.DEV && isDemoAuthAvailable() && demoAccess) demoAccess.hidden = false;
+	if (supabaseClient && googleButton && googleDivider) {
+		googleButton.hidden = false;
+		googleDivider.hidden = false;
+		googleButton.disabled = !googleEnabled;
+		if (googleDisabledNote) googleDisabledNote.hidden = googleEnabled;
+	}
+
+	if (supabaseClient && window.location.pathname.startsWith('/login')) {
+		const authError = new URLSearchParams(window.location.search).get('error');
+		const message = document.querySelector<HTMLElement>('[data-auth-message]');
+		if (authError === 'oauth' && message) {
+			message.textContent = 'No pudimos completar el acceso con Google. Inténtalo de nuevo.';
+			message.classList.add('form-message--error');
+		}
+		const { data: { session } } = await supabaseClient.auth.getSession();
+		if (session) window.location.replace('/app/');
+	}
+
+	for (const form of forms) {
+		if (form.dataset.mode === 'register' && (requestedRole === 'provider' || requestedRole === 'customer')) {
+			const roleOption = form.querySelector<HTMLInputElement>(`input[name="role"][value="${requestedRole}"]`);
+			if (roleOption) roleOption.checked = true;
+		}
+
+		form.addEventListener('submit', async (event) => {
+			event.preventDefault();
+
+			const message = form.querySelector<HTMLElement>('[data-auth-message]');
+			const submitButton = form.querySelector<HTMLButtonElement>('[data-submit-button]');
+			const client = supabaseClient;
+			const formData = new FormData(form);
+			const email = String(formData.get('email') ?? '').trim();
+			const password = String(formData.get('password') ?? '');
+			const mode = form.dataset.mode;
+
+			if (!message || !submitButton) return;
+			message.textContent = '';
+			message.className = 'form-message';
+
+			if (!form.reportValidity()) return;
+			submitButton.disabled = true;
+			submitButton.dataset.originalText = submitButton.textContent ?? '';
+			submitButton.textContent = mode === 'register' ? 'Creando cuenta…' : 'Ingresando…';
+
+			try {
+				if (mode === 'login' && import.meta.env.DEV && isDemoAuthAvailable()) {
+					const demoUser = await signInDemo(email, password);
+					if (demoUser) {
+						window.location.assign('/app/');
+						return;
+					}
+				}
+
+				if (!client && import.meta.env.DEV && isDemoAuthAvailable()) {
+					if (mode === 'register') {
+						const fullName = String(formData.get('fullName') ?? '').trim();
+						const intendedRole = String(formData.get('role') ?? 'customer');
+						createDemoUser({ email, fullName, role: intendedRole });
+						window.location.assign('/app/onboarding/');
+						return;
+					}
+					throw new Error('Usa uno de los accesos de prueba mostrados en esta página.');
+				}
+
+				if (!client) {
+					throw new Error('Falta configurar Supabase. Añade la URL y la clave pública en .env para habilitar cuentas.');
+				}
+
+				if (mode === 'register') {
+					signOutDemo();
+					const fullName = String(formData.get('fullName') ?? '').trim();
+					const intendedRole = String(formData.get('role') ?? 'customer');
+					const { data, error } = await client.auth.signUp({
+						email,
+						password,
+						options: {
+							data: { full_name: fullName, intended_role: intendedRole },
+							emailRedirectTo: `${window.location.origin}/login/`,
+						},
+					});
+					if (error) throw error;
+
+					if (data.session) {
+						window.location.assign('/app/onboarding/');
+						return;
+					}
+					message.textContent = 'Cuenta creada. Revisa tu correo para confirmar la dirección y luego ingresa para continuar.';
+					message.classList.add('form-message--success');
+				} else {
+					const { error } = await client.auth.signInWithPassword({ email, password });
+					if (error) throw error;
+					signOutDemo();
+					const next = new URLSearchParams(window.location.search).get('next');
+					const safeNext = next?.startsWith('/') && !next.startsWith('//') ? next : '/app/';
+					window.location.assign(safeNext);
+					return;
+				}
+			} catch (error) {
+				message.textContent = error instanceof Error ? error.message : 'No pudimos completar la solicitud. Inténtalo de nuevo.';
+				message.classList.add('form-message--error');
+			} finally {
+				submitButton.disabled = false;
+				submitButton.textContent = submitButton.dataset.originalText || 'Continuar';
+			}
+		});
+	}
+
+	googleButton?.addEventListener('click', async () => {
+		const message = document.querySelector<HTMLElement>('[data-auth-message]');
+		if (!supabaseClient || !message) return;
+		message.textContent = '';
+		message.className = 'form-message';
+		const registerForm = document.querySelector<HTMLFormElement>('[data-mode="register"]');
+		const selectedRole = registerForm?.querySelector<HTMLInputElement>('input[name="role"]:checked')?.value;
+		const role = requestedRole === 'provider' || requestedRole === 'customer'
+			? requestedRole
+			: selectedRole === 'provider' ? 'provider' : 'customer';
+		sessionStorage.setItem('allathome:oauth-role', role);
+		signOutDemo();
+		googleButton.disabled = true;
+		try {
+			const { error } = await supabaseClient.auth.signInWithOAuth({
+				provider: 'google',
+				options: { redirectTo: `${window.location.origin}/auth/callback/` },
+			});
+			if (error) throw error;
+		} catch (error) {
+			message.textContent = error instanceof Error ? error.message : 'No pudimos iniciar el acceso con Google.';
+			message.classList.add('form-message--error');
+			googleButton.disabled = false;
+		}
+	});
+</script>

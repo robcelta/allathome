@@ -1,0 +1,1 @@
+var e=`allathome:demo-session`;function t(){return!1}function n(){if(!t())return null;try{let t=sessionStorage.getItem(e);if(!t)return null;let n=JSON.parse(t);return typeof n?.email==`string`&&n.user_metadata?n:null}catch{return null}}function r(){t()&&sessionStorage.removeItem(e)}export{t as n,r,n as t};

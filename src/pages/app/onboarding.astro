@@ -1,0 +1,338 @@
+---
+import AppSidebar from '../../components/AppSidebar.astro';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+---
+
+<BaseLayout title="Completa tu perfil" description="Cuéntanos cómo quieres usar All At Home.">
+	<main class="app-shell">
+		<AppSidebar active="profile" />
+		<section class="app-main app-main--onboarding">
+			<div class="app-topbar"><a class="mobile-brand" href="/"><span class="brand__mark" aria-hidden="true"><img src="/assets/allathome-logo.png" alt="" /></span><strong>allathome</strong></a><a class="button button--quiet button--small" href="/">Salir al inicio</a></div>
+			<div class="onboarding-wrap" data-onboarding-root>
+				<div class="onboarding-progress"><span>CONFIGURACIÓN DE CUENTA</span><span>1 de 1</span></div>
+				<div class="progress-track"><span></span></div>
+				<div class="onboarding-heading"><span class="eyebrow">UN ESPACIO A TU MEDIDA</span><h1>Cuéntanos un poco sobre ti.</h1><p>Tu perfil se guarda de forma segura en All At Home. Puedes actualizarlo después.</p></div>
+				<form class="onboarding-form" data-onboarding-form novalidate>
+					<div class="onboarding-form__grid">
+						<label class="field field--wide"><span>Nombre y apellido</span><input name="full_name" type="text" required minlength="2" autocomplete="name" placeholder="Tu nombre completo" /></label>
+						<label class="field"><span>Correo de tu cuenta</span><input name="account_email" type="email" data-account-email disabled /></label>
+						<label class="field"><span>Teléfono</span><input name="phone" type="tel" required autocomplete="tel" placeholder="Ej. +58 412 000 0000" /></label>
+						<label class="field"><span>Quiero usar All At Home como</span><select name="intended_role" required data-role-select><option value="customer">Cliente — busco servicios</option><option value="provider">Profesional — ofrezco servicios</option></select></label>
+						<label class="field"><span>País</span><select name="country" required><option value="">Selecciona tu país</option><option>Argentina</option><option>Venezuela</option><option>Estados Unidos</option></select></label>
+						<label class="field field--wide"><span>Ciudad</span><input name="city" type="text" required autocomplete="address-level2" placeholder="¿En qué ciudad estás?" /></label>
+						<div class="provider-fields field--wide" data-provider-fields hidden>
+							<label class="field"><span>Servicio principal</span><select name="service" data-provider-required><option value="">Elige una categoría</option><option>Limpieza e higiene del hogar</option><option>Belleza y cuidado personal</option><option>Reparaciones menores del hogar</option><option>Cuidado de mascotas</option></select></label>
+							<label class="field"><span>Años de experiencia</span><select name="experience_years" data-provider-required><option value="">Selecciona</option><option>Menos de 1 año</option><option>1 a 2 años</option><option>3 a 5 años</option><option>6 a 10 años</option><option>Más de 10 años</option></select></label>
+							<label class="field field--wide"><span>Dirección de servicio</span><input name="address" type="text" autocomplete="street-address" placeholder="Calle y número" data-provider-required /></label>
+							<label class="field"><span>Código postal</span><input name="postal_code" type="text" autocomplete="postal-code" placeholder="Código postal" data-provider-required /></label>
+							<label class="field"><span>Número de documento</span><input name="id_number" type="text" placeholder="DNI o pasaporte" data-provider-required /></label>
+							<fieldset class="availability-picker field--wide" data-provider-availability>
+								<legend>Disponibilidad <span aria-hidden="true">*</span></legend>
+								<label><input type="checkbox" name="availability" value="Mañana" /> Mañana</label>
+								<label><input type="checkbox" name="availability" value="Tarde" /> Tarde</label>
+								<label><input type="checkbox" name="availability" value="Noche" /> Noche</label>
+								<label><input type="checkbox" name="availability" value="Fines de semana" /> Fines de semana</label>
+							</fieldset>
+							<label class="field field--wide"><span>Documento de identidad <span aria-hidden="true">*</span></span><input name="id_document" type="file" accept="image/jpeg,image/png,application/pdf" data-identity-file /><small class="field-help">Obligatorio. PDF, JPG o PNG; máximo 10 MB. Se guarda en un bucket privado.</small></label>
+							<label class="terms-field field--wide"><input name="needs_certification" type="checkbox" value="true" data-needs-certification /><span>Mi oficio requiere matrícula o certificación profesional (electricista, gasista o veterinario).</span></label>
+							<div class="provider-fields field--wide" data-certification-fields hidden>
+								<label class="field"><span>Nombre de la certificación <span aria-hidden="true">*</span></span><input name="certification_title" type="text" maxlength="120" placeholder="Ej. Matrícula de gasista" data-certification-required /></label>
+								<label class="field"><span>Documento de la certificación <span aria-hidden="true">*</span></span><input name="certification_document" type="file" accept="image/jpeg,image/png,application/pdf" data-certification-required /><small class="field-help">Obligatorio para estos oficios. PDF, JPG o PNG; máximo 10 MB.</small></label>
+							</div>
+							<p class="field-help field--wide">Después puedes añadir referencias y otros certificados en <strong>Mis documentos</strong>: cuantos más documentos tengas, más confianza transmite tu perfil.</p>
+							<label class="terms-field field--wide"><input name="accepted_terms" type="checkbox" value="true" data-provider-required /><span>Acepto los <a href="https://www.allathome.app/terminos-y-condiciones" target="_blank" rel="noreferrer">Términos para prestadores</a> y la <a href="https://www.allathome.app/privacidad" target="_blank" rel="noreferrer">Política de privacidad</a>.</span></label>
+							<p class="provider-fields__note">Tu solicitud se registra en Supabase; el webhook existente envía la notificación y sincroniza al prestador con HubSpot.</p>
+						</div>
+					</div>
+					<p class="form-message" data-onboarding-message role="status" aria-live="polite"></p>
+					<div class="onboarding-form__actions"><a class="button button--quiet" href="/">Ahora no</a><button class="button button--primary" type="submit" data-onboarding-submit>Guardar y continuar <span aria-hidden="true">→</span></button></div>
+				</form>
+				<p class="onboarding-privacy">La cuenta se gestiona con Supabase Auth. Los perfiles se guardan por usuario; los documentos de prestadores van al bucket privado.</p>
+			</div>
+		</section>
+	</main>
+</BaseLayout>
+
+<script>
+	import { getSupabaseClient } from '../../lib/supabase';
+	import { getDemoUser, isDemoAuthAvailable, updateDemoUserMetadata } from '../../lib/demo-auth';
+
+	const client = getSupabaseClient();
+	const demoUser = import.meta.env.DEV ? getDemoUser() : null;
+	const demoMode = Boolean(demoUser) || (!client && isDemoAuthAvailable());
+	const root = document.querySelector<HTMLElement>('[data-onboarding-root]');
+	const form = document.querySelector<HTMLFormElement>('[data-onboarding-form]');
+	const roleSelect = form?.querySelector<HTMLSelectElement>('[data-role-select]');
+	const providerFields = form?.querySelector<HTMLElement>('[data-provider-fields]');
+	const message = form?.querySelector<HTMLElement>('[data-onboarding-message]');
+	let accountEmail = '';
+	let accountMetadata: Record<string, unknown> | null = null;
+	let usingDemoSession = false;
+	let hasApplication = false;
+
+	function syncProviderFields() {
+		if (!roleSelect || !providerFields) return;
+		const isProvider = roleSelect.value === 'provider';
+		providerFields.hidden = !isProvider;
+		providerFields.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-provider-required]').forEach((field) => {
+			field.required = isProvider;
+		});
+		// Identity document is mandatory when creating the provider application (real accounts only).
+		const identity = providerFields.querySelector<HTMLInputElement>('[data-identity-file]');
+		if (identity) identity.required = isProvider && !hasApplication && !usingDemoSession;
+		const needsCert = providerFields.querySelector<HTMLInputElement>('[data-needs-certification]');
+		const certFields = providerFields.querySelector<HTMLElement>('[data-certification-fields]');
+		const certActive = isProvider && Boolean(needsCert?.checked) && !hasApplication && !usingDemoSession;
+		if (needsCert) needsCert.closest<HTMLElement>('.terms-field')!.hidden = hasApplication || usingDemoSession;
+		if (certFields) certFields.hidden = !certActive;
+		certFields?.querySelectorAll<HTMLInputElement>('[data-certification-required]').forEach((field) => {
+			field.required = certActive;
+		});
+	}
+
+	roleSelect?.addEventListener('change', syncProviderFields);
+	providerFields?.querySelector('[data-needs-certification]')?.addEventListener('change', syncProviderFields);
+
+	if (client) {
+		const { data: { session }, error } = await client.auth.getSession();
+		if (error || !session) {
+			if (demoUser) {
+				usingDemoSession = true;
+				accountEmail = demoUser.email;
+				accountMetadata = demoUser.user_metadata;
+			} else {
+			window.location.replace('/login/?next=/app/onboarding/');
+			}
+		} else {
+			accountEmail = session.user.email ?? '';
+			accountMetadata = session.user.user_metadata ?? {};
+			const { data: profile } = await client.from('profiles')
+				.select('id, role, full_name, email, phone, country, city')
+				.eq('id', session.user.id)
+				.maybeSingle();
+			const { data: existingApp } = await client.from('provider_applications').select('id').eq('user_id', session.user.id).limit(1).maybeSingle();
+			hasApplication = Boolean(existingApp);
+			if (profile) {
+				accountMetadata = {
+					...accountMetadata,
+					full_name: profile.full_name,
+					phone: profile.phone,
+					country: profile.country,
+					city: profile.city,
+					intended_role: profile.role,
+				};
+			}
+		}
+	} else if (demoUser) {
+		usingDemoSession = true;
+		accountEmail = demoUser.email;
+		accountMetadata = demoUser.user_metadata;
+	} else if (root && message) {
+		root.dataset.state = 'not-configured';
+		message.textContent = 'Falta configurar Supabase para completar tu perfil.';
+		message.classList.add('form-message--error');
+	}
+
+	if (form && accountMetadata) {
+		const emailInput = form.elements.namedItem('account_email') as HTMLInputElement | null;
+		const nameInput = form.elements.namedItem('full_name') as HTMLInputElement | null;
+		const phoneInput = form.elements.namedItem('phone') as HTMLInputElement | null;
+		const cityInput = form.elements.namedItem('city') as HTMLInputElement | null;
+		const countryInput = form.elements.namedItem('country') as HTMLSelectElement | null;
+		const addressInput = form.elements.namedItem('address') as HTMLInputElement | null;
+		const postalCodeInput = form.elements.namedItem('postal_code') as HTMLInputElement | null;
+		const idNumberInput = form.elements.namedItem('id_number') as HTMLInputElement | null;
+		const roleInput = form.elements.namedItem('intended_role') as HTMLSelectElement | null;
+		if (emailInput) emailInput.value = accountEmail;
+		if (nameInput && typeof accountMetadata.full_name === 'string') nameInput.value = accountMetadata.full_name;
+		if (phoneInput && typeof accountMetadata.phone === 'string') phoneInput.value = accountMetadata.phone;
+		if (cityInput && typeof accountMetadata.city === 'string') cityInput.value = accountMetadata.city;
+		if (countryInput && typeof accountMetadata.country === 'string') countryInput.value = accountMetadata.country;
+		if (addressInput && typeof accountMetadata.address === 'string') addressInput.value = accountMetadata.address;
+		if (postalCodeInput && typeof accountMetadata.postal_code === 'string') postalCodeInput.value = accountMetadata.postal_code;
+		if (idNumberInput && typeof accountMetadata.id_number === 'string') idNumberInput.value = accountMetadata.id_number;
+		if (roleInput && (accountMetadata.intended_role === 'provider' || accountMetadata.intended_role === 'customer')) roleInput.value = accountMetadata.intended_role;
+		const serviceInput = form.elements.namedItem('service') as HTMLSelectElement | null;
+		const experienceInput = form.elements.namedItem('experience_years') as HTMLSelectElement | null;
+		if (serviceInput && typeof accountMetadata.primary_service === 'string') serviceInput.value = accountMetadata.primary_service;
+		if (experienceInput && typeof accountMetadata.experience === 'string') experienceInput.value = accountMetadata.experience;
+		if (Array.isArray(accountMetadata.availability)) {
+			for (const checkbox of form.querySelectorAll<HTMLInputElement>('input[name="availability"]')) {
+				checkbox.checked = accountMetadata.availability.includes(checkbox.value);
+			}
+		}
+	}
+	if (new URLSearchParams(window.location.search).get('role') === 'provider') {
+		const roleField = form?.elements.namedItem('intended_role') as HTMLSelectElement | null;
+		if (roleField) roleField.value = 'provider';
+	}
+	syncProviderFields();
+
+	form?.addEventListener('submit', async (event) => {
+		event.preventDefault();
+		if ((!client && !demoMode) || !form || !message) return;
+		message.textContent = '';
+		message.className = 'form-message';
+		const values = new FormData(form);
+		const intendedRole = String(values.get('intended_role') ?? 'customer');
+		if (intendedRole === 'provider' && values.getAll('availability').length === 0) {
+			message.textContent = 'Selecciona al menos una opción de disponibilidad.';
+			message.classList.add('form-message--error');
+			return;
+		}
+		if (!form.reportValidity()) return;
+		const submit = form.querySelector<HTMLButtonElement>('[data-onboarding-submit]');
+		if (submit) submit.disabled = true;
+
+		const fullName = String(values.get('full_name') ?? '').trim();
+		const phone = String(values.get('phone') ?? '').trim();
+		const country = String(values.get('country') ?? '');
+		const city = String(values.get('city') ?? '').trim();
+		const nextMetadata: Record<string, unknown> = {
+			...(accountMetadata ?? {}),
+			full_name: fullName,
+			intended_role: intendedRole,
+			phone,
+			country,
+			city,
+			onboarding_completed: true,
+		};
+		if (intendedRole === 'provider') {
+			nextMetadata.primary_service = String(values.get('service') ?? '');
+			nextMetadata.experience = String(values.get('experience_years') ?? '');
+			if (usingDemoSession) {
+				nextMetadata.address = String(values.get('address') ?? '').trim();
+				nextMetadata.postal_code = String(values.get('postal_code') ?? '').trim();
+				nextMetadata.id_number = String(values.get('id_number') ?? '').trim();
+				nextMetadata.availability = values.getAll('availability').map(String);
+			}
+		}
+
+		try {
+			if (usingDemoSession) {
+				const updated = updateDemoUserMetadata(nextMetadata);
+				if (!updated) throw new Error('La sesión demo ya no está disponible. Ingresa de nuevo.');
+				window.location.assign('/app/');
+				return;
+			}
+			if (!client) throw new Error('No hay una sesión activa. Ingresa de nuevo para continuar.');
+
+			const { data: { user }, error: userError } = await client.auth.getUser();
+			if (userError || !user) throw new Error('Tu sesión expiró. Ingresa de nuevo para continuar.');
+
+			const profileData = {
+				role: intendedRole,
+				full_name: fullName,
+				phone,
+				country,
+				city,
+			};
+			const { data: existingProfile, error: profileReadError } = await client.from('profiles')
+				.select('id')
+				.eq('id', user.id)
+				.maybeSingle();
+			if (profileReadError) throw profileReadError;
+			if (!existingProfile) throw new Error('No encontramos el perfil asociado a tu cuenta. Cierra sesión y vuelve a ingresar.');
+			const profileWrite = await client.from('profiles').update(profileData).eq('id', user.id).select('id').maybeSingle();
+			if (profileWrite.error) throw profileWrite.error;
+			if (!profileWrite.data) throw new Error('No pudimos guardar tu perfil. Vuelve a ingresar e inténtalo de nuevo.');
+
+			if (intendedRole === 'provider') {
+				const { data: existingApplication, error: applicationReadError } = await client.from('provider_applications')
+					.select('id, status')
+					.eq('user_id', user.id)
+					.limit(1)
+					.maybeSingle();
+				if (applicationReadError) throw applicationReadError;
+
+				if (!existingApplication) {
+					const identityFile = values.get('id_document');
+					let documentPath: string | null = null;
+					if (identityFile instanceof File && identityFile.size > 0) {
+						const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png'];
+						if (!allowedTypes.includes(identityFile.type)) throw new Error('El documento debe ser PDF, JPG o PNG.');
+						if (identityFile.size > 10 * 1024 * 1024) throw new Error('El documento no puede superar 10 MB.');
+						const extension = identityFile.name.split('.').pop()?.toLowerCase() || 'bin';
+						documentPath = `${user.id}/${crypto.randomUUID()}.${extension}`;
+						const { error: uploadError } = await client.storage.from('provider-documents').upload(documentPath, identityFile, {
+							contentType: identityFile.type,
+							upsert: false,
+						});
+						if (uploadError) throw uploadError;
+					}
+
+					const certTitle = String(values.get('certification_title') ?? '').trim();
+					const certFile = values.get('needs_certification') === 'true' ? values.get('certification_document') : null;
+					let certificationPath: string | null = null;
+					if (certFile instanceof File && certFile.size > 0) {
+						const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png'];
+						if (!allowedTypes.includes(certFile.type)) throw new Error('La certificación debe ser PDF, JPG o PNG.');
+						if (certFile.size > 10 * 1024 * 1024) throw new Error('La certificación no puede superar 10 MB.');
+						const certExtension = certFile.name.split('.').pop()?.toLowerCase() || 'bin';
+						certificationPath = `${user.id}/credentials/${crypto.randomUUID()}.${certExtension}`;
+						const { error: certUploadError } = await client.storage.from('provider-documents').upload(certificationPath, certFile, {
+							contentType: certFile.type,
+							upsert: false,
+						});
+						if (certUploadError) {
+							if (documentPath) await client.storage.from('provider-documents').remove([documentPath]);
+							throw certUploadError;
+						}
+					}
+
+					const application = {
+						user_id: user.id,
+						full_name: fullName,
+						email: user.email ?? accountEmail,
+						phone,
+						address: String(values.get('address') ?? '').trim(),
+						postal_code: String(values.get('postal_code') ?? '').trim(),
+						id_number: String(values.get('id_number') ?? '').trim(),
+						service: String(values.get('service') ?? ''),
+						experience_years: String(values.get('experience_years') ?? ''),
+						availability: values.getAll('availability').map(String),
+						id_document_path: documentPath,
+						documents: [],
+						accepted_terms: values.get('accepted_terms') === 'true',
+						country,
+						city,
+					};
+					const { error: applicationError } = await client.from('provider_applications').insert(application);
+					if (applicationError) {
+						const orphaned = [documentPath, certificationPath].filter((path): path is string => Boolean(path));
+						if (orphaned.length) await client.storage.from('provider-documents').remove(orphaned);
+						throw applicationError;
+					}
+					if (certificationPath) {
+						const { error: credentialError } = await client.from('provider_credentials').insert({
+							user_id: user.id,
+							kind: 'certification',
+							title: certTitle || 'Certificación profesional',
+							file_path: certificationPath,
+						});
+						if (credentialError) {
+							// The application is saved; the file can be re-attached from "Mis documentos".
+							console.error('Credential record could not be saved', credentialError);
+						}
+					}
+				}
+			} else {
+				const { data: syncData, error: syncError } = await client.functions.invoke('resend-supabase-webhook-v2', {
+					body: { source: 'customer_profile' },
+				});
+				if (syncError || syncData?.hubspot_synced !== true) {
+					throw new Error('Guardamos tu perfil, pero la sincronización con HubSpot quedó pendiente. Inténtalo de nuevo.');
+				}
+			}
+
+			const { error: metadataError } = await client.auth.updateUser({ data: nextMetadata });
+			if (metadataError) throw metadataError;
+			window.location.assign('/app/');
+		} catch (error) {
+			message.textContent = error instanceof Error ? error.message : 'No pudimos guardar tu información. Inténtalo de nuevo.';
+			message.classList.add('form-message--error');
+		} finally {
+			if (submit) submit.disabled = false;
+		}
+	});
+</script>

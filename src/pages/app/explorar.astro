@@ -1,0 +1,335 @@
+---
+import AppSidebar from '../../components/AppSidebar.astro';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { serviceCategories } from '../../data/categories';
+
+const selectedCategory = Astro.url.searchParams.get('categoria') ?? '';
+const selectedCity = Astro.url.searchParams.get('ciudad') ?? '';
+---
+
+<BaseLayout title="Explorar servicios" description="Encuentra profesionales aprobados para tu hogar en All At Home.">
+	<main class="app-shell" data-catalog-root>
+		<AppSidebar active="explore" />
+		<section class="app-main">
+			<div class="app-topbar">
+				<a class="mobile-brand" href="/app/"><span class="brand__mark" aria-hidden="true"><img src="/assets/allathome-logo.png" alt="" /></span><strong>allathome</strong></a>
+				<div class="app-topbar__right"><div class="mode-switch" data-mode-switch hidden></div><span class="account-chip"><span class="account-chip__dot"></span><span data-account-label>Cuenta conectada</span></span><button class="button button--quiet button--small" type="button" data-signout>Salir</button></div>
+			</div>
+			<div class="catalog-content" data-catalog-content hidden>
+				<header class="catalog-heading">
+					<div><span class="eyebrow">CATÁLOGO ALL AT HOME</span><h1>Encuentra a la persona indicada.</h1><p>Explora profesionales aprobados y disponibles en tu zona.</p></div>
+					<span class="catalog-count" data-catalog-count>Buscando profesionales…</span>
+				</header>
+				<form class="catalog-search" action="/app/explorar/" method="get" data-catalog-search>
+					<label class="field"><span>Servicio</span><select name="categoria" aria-label="Filtrar por servicio"><option value="">Todas las categorías</option>{serviceCategories.map((category) => <option value={category.slug} selected={selectedCategory === category.slug}>{category.name}</option>)}</select></label>
+					<label class="field"><span>Ciudad</span><input name="ciudad" type="search" value={selectedCity} placeholder="Escribe tu ciudad" autocomplete="address-level2" /></label>
+					<button class="button button--primary" type="submit">Buscar <span aria-hidden="true">⌕</span></button>
+				</form>
+				<nav class="catalog-categories" aria-label="Categorías populares">
+					<a class:list={['catalog-chip', { 'catalog-chip--active': !selectedCategory }]} href="/app/explorar/">Todas</a>
+					{serviceCategories.map((category) => (
+						<a class:list={['catalog-chip', { 'catalog-chip--active': selectedCategory === category.slug }]} href={`/app/explorar/?categoria=${category.slug}${selectedCity ? `&ciudad=${encodeURIComponent(selectedCity)}` : ''}`}>
+							<span aria-hidden="true">{category.icon}</span>{category.name}
+						</a>
+					))}
+				</nav>
+				<div class="catalog-result-heading"><div><span class="eyebrow" data-catalog-eyebrow>PERFILES APROBADOS</span><h2 data-catalog-title>Profesionales cerca de ti</h2></div><span class="result-location" data-catalog-location>{selectedCity ? `En ${selectedCity}` : 'Explora por categoría o ciudad'}</span></div>
+				<div class="demo-data-notice" data-demo-data-note hidden><span aria-hidden="true">✦</span><p><strong>Datos de demostración.</strong> Estos perfiles y trabajos son ficticios; no representan prestadores reales ni se guardan en Supabase.</p></div>
+				<div class="provider-grid" data-provider-grid aria-live="polite"></div>
+				<div class="catalog-empty" data-catalog-empty hidden>
+					<span class="catalog-empty__icon" aria-hidden="true">⌕</span>
+					<h3>Aún no hay profesionales publicados aquí.</h3>
+					<p>Solo mostramos perfiles aprobados. Prueba otra categoría o ciudad; agregaremos profesionales cuando completen la revisión.</p>
+					<a class="button button--secondary" href="/app/explorar/">Ver todas las categorías <span aria-hidden="true">→</span></a>
+				</div>
+				<p class="catalog-error" data-catalog-error role="status" aria-live="polite"></p>
+			</div>
+			<div class="app-state-message" data-catalog-state role="status" aria-live="polite">Verificando tu sesión…</div>
+		</section>
+	</main>
+</BaseLayout>
+
+<script>
+	import { getSupabaseClient } from '../../lib/supabase';
+	import { getDemoUser, isDemoAuthAvailable, signOutDemo } from '../../lib/demo-auth';
+	import { initModeSwitch, modeLabels, resolveActiveMode, type AppMode } from '../../lib/roles';
+
+	function applyMode(baseRole: AppMode, root: HTMLElement | null, label: HTMLElement | null) {
+		const mode = resolveActiveMode(baseRole);
+		initModeSwitch(baseRole, mode);
+		if (label) label.textContent = modeLabels[mode];
+		if (root) root.dataset.role = mode;
+	}
+	import { serviceCategories } from '../../data/categories';
+
+	type ProviderCardData = {
+		application_id: string;
+		user_id?: string | null;
+		display_name: string;
+		service: string;
+		city: string | null;
+		country: string | null;
+		experience_years: string | null;
+		availability: readonly string[];
+		published_at?: string;
+		rating?: { average: number; count: number } | null;
+		policy?: string | null;
+		isDemo?: boolean;
+		projectExamples?: readonly { title: string; description: string }[];
+	};
+
+	const client = getSupabaseClient();
+	const demoUser = import.meta.env.DEV ? getDemoUser() : null;
+	const demoMode = Boolean(demoUser) || (!client && isDemoAuthAvailable());
+	let activeDemoSession = false;
+	const root = document.querySelector<HTMLElement>('[data-catalog-root]');
+	const content = document.querySelector<HTMLElement>('[data-catalog-content]');
+	const state = document.querySelector<HTMLElement>('[data-catalog-state]');
+	const errorMessage = document.querySelector<HTMLElement>('[data-catalog-error]');
+	const grid = document.querySelector<HTMLElement>('[data-provider-grid]');
+	const emptyState = document.querySelector<HTMLElement>('[data-catalog-empty]');
+	const demoNote = document.querySelector<HTMLElement>('[data-demo-data-note]');
+	const countLabel = document.querySelector<HTMLElement>('[data-catalog-count]');
+	const profileLabel = document.querySelector<HTMLElement>('[data-account-label]');
+	const selectedCategory = new URLSearchParams(window.location.search).get('categoria') ?? '';
+	const selectedCity = new URLSearchParams(window.location.search).get('ciudad')?.trim() ?? '';
+	const selectedService = serviceCategories.find((category) => category.slug === selectedCategory)?.name;
+
+	function setCount(count: number, isDemo = false) {
+		if (!countLabel) return;
+		countLabel.textContent = isDemo
+			? `${count} ${count === 1 ? 'ejemplo demo' : 'ejemplos demo'}`
+			: count === 1 ? '1 profesional' : `${count} profesionales`;
+	}
+
+	function renderProviders(providers: ProviderCardData[], isDemo = false) {
+		if (!grid || !emptyState) return;
+		grid.replaceChildren();
+		setCount(providers.length, isDemo);
+		emptyState.hidden = providers.length > 0;
+		if (demoNote) demoNote.hidden = !isDemo;
+
+		for (const provider of providers) {
+			const card = document.createElement('article');
+			card.className = 'provider-card';
+
+			const top = document.createElement('div');
+			top.className = 'provider-card__top';
+			const identity = document.createElement('div');
+			identity.className = 'provider-card__identity';
+
+			const name = String(provider.display_name ?? 'Profesional All At Home');
+			const avatar = document.createElement('span');
+			avatar.className = 'provider-avatar';
+			avatar.setAttribute('aria-hidden', 'true');
+			avatar.textContent = name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || 'AA';
+
+			const description = document.createElement('div');
+			const service = document.createElement('span');
+			service.className = 'provider-card__service';
+			service.textContent = String(provider.service ?? 'Servicio para el hogar');
+			const heading = document.createElement('h3');
+			heading.textContent = name;
+			description.append(service, heading);
+			identity.append(avatar, description);
+
+			const approved = document.createElement('span');
+			approved.className = provider.isDemo ? 'status-pill status-pill--demo' : 'status-pill';
+			approved.textContent = provider.isDemo ? 'Ejemplo demo' : 'Perfil aprobado';
+			top.append(identity, approved);
+
+			const location = document.createElement('p');
+			location.className = 'provider-card__location';
+			location.textContent = [provider.city, provider.country].filter(Boolean).join(', ') || 'Ubicación por confirmar';
+
+			const experience = document.createElement('p');
+			experience.className = 'provider-card__experience';
+			experience.textContent = provider.experience_years ? `${String(provider.experience_years)} de experiencia` : 'Profesional verificado por All At Home';
+
+			const availability = document.createElement('div');
+			availability.className = 'provider-card__availability';
+			const availabilityLabel = document.createElement('span');
+			availabilityLabel.textContent = 'Disponibilidad';
+			const chips = document.createElement('div');
+			chips.className = 'availability-chips';
+			const slots = Array.isArray(provider.availability) ? provider.availability : [];
+			for (const slot of slots.slice(0, 4)) {
+				const chip = document.createElement('span');
+				chip.className = 'availability-chip';
+				chip.textContent = String(slot);
+				chips.append(chip);
+			}
+			availability.append(availabilityLabel, chips);
+			card.append(top, location, experience);
+			if (provider.rating) {
+				const rating = document.createElement('p');
+				rating.className = 'provider-card__experience';
+				rating.textContent = `★ ${provider.rating.average.toFixed(1)} · ${provider.rating.count} ${provider.rating.count === 1 ? 'reseña' : 'reseñas'}`;
+				card.append(rating);
+			}
+			if (provider.policy) {
+				const policy = document.createElement('p');
+				policy.className = 'provider-card__experience';
+				policy.textContent = provider.policy;
+				card.append(policy);
+			}
+			card.append(availability);
+
+			if (provider.projectExamples?.length) {
+				const examples = document.createElement('details');
+				examples.className = 'provider-card__examples';
+				const summary = document.createElement('summary');
+				summary.textContent = 'Ver proyectos de ejemplo';
+				const list = document.createElement('div');
+				list.className = 'provider-card__example-list';
+				for (const project of provider.projectExamples) {
+					const item = document.createElement('div');
+					const projectTitle = document.createElement('strong');
+					projectTitle.textContent = project.title;
+					const projectDescription = document.createElement('p');
+					projectDescription.textContent = project.description;
+					item.append(projectTitle, projectDescription);
+					list.append(item);
+				}
+					examples.append(summary, list);
+				card.append(examples);
+			}
+
+			if (provider.isDemo) {
+				const requestLink = document.createElement('a');
+				requestLink.className = 'button button--primary provider-card__action';
+				requestLink.href = `/app/contratar/?provider=${encodeURIComponent(provider.application_id)}`;
+				requestLink.textContent = 'Solicitar servicio →';
+				card.append(requestLink);
+			} else {
+				const actions = document.createElement('div');
+				actions.className = 'provider-card__actions';
+				const requestLink = document.createElement('a');
+				requestLink.className = 'button button--primary provider-card__action';
+				requestLink.href = `/app/solicitar/?listing=${encodeURIComponent(provider.application_id)}`;
+				requestLink.textContent = 'Solicitar servicio →';
+				actions.append(requestLink);
+				if (provider.user_id) {
+					const chatLink = document.createElement('a');
+					chatLink.className = 'button button--quiet provider-card__action';
+					chatLink.href = `/app/mensajes/?with=${encodeURIComponent(String(provider.user_id))}`;
+					chatLink.textContent = 'Escribir';
+					actions.append(chatLink);
+				}
+				card.append(actions);
+			}
+			grid.append(card);
+		}
+	}
+
+	async function renderDemoProviders() {
+		if (import.meta.env.DEV) {
+			const { demoProviderListings } = await import('../../data/demo-provider-listings');
+			const city = selectedCity.toLocaleLowerCase();
+			const filtered = demoProviderListings.filter((provider) =>
+				(!selectedService || provider.service === selectedService) &&
+				(!city || provider.city.toLocaleLowerCase().includes(city))
+			);
+			renderProviders(filtered, true);
+		} else {
+			renderProviders([]);
+		}
+	}
+
+	async function loadCatalog() {
+		if (!client || !grid || !errorMessage) return;
+		errorMessage.textContent = '';
+		let query = client.from('provider_listings')
+			.select('application_id, user_id, display_name, service, city, country, experience_years, availability, published_at')
+			.order('published_at', { ascending: false })
+			.limit(60);
+		if (selectedService) query = query.eq('service', selectedService);
+		if (selectedCity) query = query.ilike('city', `%${selectedCity}%`);
+		const { data, error } = await query;
+		if (error) {
+			errorMessage.textContent = 'No pudimos cargar el catálogo. Inténtalo de nuevo en unos minutos.';
+			setCount(0);
+			if (emptyState) emptyState.hidden = true;
+			return;
+		}
+		if (!data?.length && import.meta.env.DEV) {
+			await renderDemoProviders();
+			return;
+		}
+		const listings: ProviderCardData[] = data ?? [];
+		const ids = listings.map((item) => item.user_id).filter((id): id is string => Boolean(id));
+		if (ids.length) {
+			const [ratings, settings] = await Promise.all([
+				client.from('provider_rating_summary').select('provider_user_id, review_count, avg_rating').in('provider_user_id', ids),
+				client.from('provider_settings').select('user_id, cancellation_window_hours, customer_cancellation_penalty_pct').in('user_id', ids),
+			]);
+			const ratingById = new Map((ratings.data ?? []).map((item) => [item.provider_user_id, item]));
+			const settingsById = new Map((settings.data ?? []).map((item) => [item.user_id, item]));
+			for (const listing of listings) {
+				const rating = listing.user_id ? ratingById.get(listing.user_id) : undefined;
+				if (rating?.review_count) listing.rating = { average: Number(rating.avg_rating), count: rating.review_count };
+				const config = listing.user_id ? settingsById.get(listing.user_id) : undefined;
+				if (config) listing.policy = `Cancelación sin penalidad hasta ${config.cancellation_window_hours} h antes; después, ${config.customer_cancellation_penalty_pct}%.`;
+			}
+		}
+		renderProviders(listings);
+	}
+
+	if (client) {
+		const { data: { session }, error } = await client.auth.getSession();
+		if (error || !session) {
+			if (demoUser) {
+				activeDemoSession = true;
+				
+				if (content) content.hidden = false;
+				if (state) state.hidden = true;
+				applyMode(demoUser.user_metadata.intended_role === 'provider' ? 'provider' : 'customer', root, profileLabel);
+				await renderDemoProviders();
+			} else {
+				window.location.replace(`/login/?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+			}
+		} else {
+			const { data: profile } = await client.from('profiles')
+				.select('id, role, full_name')
+				.eq('id', session.user.id)
+				.maybeSingle();
+			if (!profile) {
+				window.location.replace('/app/onboarding/');
+			} else {
+				
+				if (content) content.hidden = false;
+				if (state) state.hidden = true;
+				applyMode(profile.role === 'provider' ? 'provider' : 'customer', root, profileLabel);
+				await loadCatalog();
+			}
+		}
+	} else if (demoMode) {
+		if (!demoUser) window.location.replace(`/login/?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+		else {
+			activeDemoSession = true;
+			
+			if (content) content.hidden = false;
+			if (state) state.hidden = true;
+			applyMode(demoUser.user_metadata.intended_role === 'provider' ? 'provider' : 'customer', root, profileLabel);
+			await renderDemoProviders();
+		}
+	} else if (state) {
+		state.textContent = 'Configura Supabase en .env para ver el catálogo.';
+	}
+
+	document.querySelector<HTMLButtonElement>('[data-signout]')?.addEventListener('click', async (event) => {
+		const button = event.currentTarget as HTMLButtonElement;
+		button.disabled = true;
+		if (activeDemoSession) {
+			signOutDemo();
+		} else if (client) {
+			const { error } = await client.auth.signOut();
+			if (error) {
+				button.disabled = false;
+				if (errorMessage) errorMessage.textContent = 'No pudimos cerrar la sesión. Inténtalo de nuevo.';
+				return;
+			}
+		}
+		window.location.assign('/');
+	});
+</script>

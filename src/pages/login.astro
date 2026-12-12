@@ -1,0 +1,32 @@
+---
+import AuthForm from '../components/AuthForm.astro';
+import Brand from '../components/Brand.astro';
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+
+<BaseLayout title="Ingresar" description="Ingresa a tu espacio de All At Home.">
+	<main class="auth-page">
+		<section class="auth-story" aria-label="All At Home">
+			<Brand />
+			<div class="auth-story__copy">
+				<span class="eyebrow eyebrow--light">TU OFICIO, TU NEGOCIO</span>
+				<h1>Un buen servicio empieza con una buena conexión.</h1>
+				<p>Tu espacio para encontrar ayuda confiable o hacer crecer tu oficio.</p>
+			</div>
+			<div class="auth-story__note"><span aria-hidden="true">✦</span> Personas y hogares, más cerca.</div>
+		</section>
+		<section class="auth-content">
+			<div class="auth-card">
+				<a class="back-link" href="/">← Volver al inicio</a>
+				<div class="auth-card__heading">
+					<span class="eyebrow">QUÉ BUENO VERTE</span>
+					<h2>Ingresa a tu cuenta</h2>
+					<p>Continúa donde lo dejaste.</p>
+				</div>
+				<AuthForm mode="login" />
+				<p class="auth-switch">¿Todavía no tienes cuenta? <a href="/registro/">Regístrate gratis</a></p>
+			</div>
+			<p class="auth-content__footer">Conectando hogares con buenos profesionales.</p>
+		</section>
+	</main>
+</BaseLayout>
