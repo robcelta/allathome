@@ -1,0 +1,1 @@
+var e;function t(){return e===void 0&&(e=null),e}export{t};

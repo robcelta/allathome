@@ -1,1 +1,0 @@
-import{t as e}from"./supabase.dM7mXjbg.js";import{t}from"./demo-auth.BwDhmCwq.js";var n=e();if(n){let{data:{session:e}}=await n.auth.getSession();(e||t())&&window.location.replace(`/app/explorar/${window.location.search}`)}else t()&&window.location.replace(`/app/explorar/${window.location.search}`);
