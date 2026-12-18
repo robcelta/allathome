@@ -25,6 +25,15 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 								<label class="field"><span>Horario</span><select name="time_slot" required><option value="">Selecciona</option><option>Mañana</option><option>Tarde</option><option>Noche</option></select></label>
 							</div>
 						</fieldset>
+						<fieldset class="contract-step" data-identity-step hidden>
+							<legend>Verifica tu identidad</legend>
+							<p class="field-help">Es la primera vez que contratas. Pedimos tu documento una sola vez, por seguridad de los profesionales. Se guarda en un espacio privado y los profesionales no lo ven.</p>
+							<div class="contract-fields-row">
+								<label class="field"><span>Tipo de documento</span><select name="id_type" data-identity-field><option value="">Selecciona</option><option value="cedula">Cédula</option><option value="dni">DNI</option><option value="pasaporte">Pasaporte</option><option value="otro">Otro</option></select></label>
+								<label class="field"><span>Número de documento</span><input name="id_number" type="text" minlength="4" maxlength="40" autocomplete="off" data-identity-field /></label>
+							</div>
+							<label class="field"><span>Foto o PDF del documento</span><input name="id_document" type="file" accept="image/jpeg,image/png,application/pdf" data-identity-field /><small class="field-help">PDF, JPG o PNG; máximo 10 MB.</small></label>
+						</fieldset>
 						<fieldset class="contract-step">
 							<legend>¿Dónde?</legend>
 							<div class="contract-fields-row">
@@ -87,6 +96,8 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 	let userId = '';
 	let providerUserId = '';
 	let tariffs: Tariff[] = [];
+	let needsIdentity = false;
+	const identityStep = document.querySelector<HTMLElement>('[data-identity-step]');
 
 	function fail(text: string) {
 		if (state) { state.hidden = false; state.textContent = text; }
@@ -176,6 +187,9 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 			(form.elements.namedItem('country') as HTMLSelectElement).value = profile.country ?? '';
 			(form.elements.namedItem('date') as HTMLInputElement).min = new Date().toISOString().slice(0, 10);
 		}
+		const identity = await client.from('customer_identity_documents').select('user_id').eq('user_id', userId).maybeSingle();
+		needsIdentity = !identity.error && !identity.data;
+		if (identityStep) identityStep.hidden = !needsIdentity;
 		if (content) content.hidden = false;
 		if (state) state.hidden = true;
 	}
@@ -191,6 +205,36 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 			return;
 		}
 		const submit = form.querySelector<HTMLButtonElement>('[data-request-submit]');
+		if (needsIdentity) {
+			const idType = String(values.get('id_type') ?? '');
+			const idNumber = String(values.get('id_number') ?? '').trim();
+			const idFile = values.get('id_document');
+			if (!idType || idNumber.length < 4 || !(idFile instanceof File) || idFile.size === 0) {
+				say('Completa tu documento de identidad: tipo, número y archivo.', true);
+				return;
+			}
+			if (!['image/jpeg', 'image/png', 'application/pdf'].includes(idFile.type)) { say('El documento debe ser PDF, JPG o PNG.', true); return; }
+			if (idFile.size > 10 * 1024 * 1024) { say('El documento no puede superar 10 MB.', true); return; }
+			if (submit) submit.disabled = true;
+			say('');
+			const extension = idFile.type === 'application/pdf' ? 'pdf' : idFile.type === 'image/png' ? 'png' : 'jpg';
+			const path = `${userId}/identity-${Date.now()}.${extension}`;
+			const upload = await client.storage.from('identity-documents').upload(path, idFile, { contentType: idFile.type, upsert: false });
+			if (upload.error) {
+				if (submit) submit.disabled = false;
+				say('No pudimos subir tu documento. Inténtalo de nuevo.', true);
+				return;
+			}
+			const saved = await client.from('customer_identity_documents').insert({ user_id: userId, document_type: idType, document_number: idNumber, document_path: path });
+			if (saved.error) {
+				await client.storage.from('identity-documents').remove([path]);
+				if (submit) submit.disabled = false;
+				say('No pudimos guardar tu documento. Inténtalo de nuevo.', true);
+				return;
+			}
+			needsIdentity = false;
+			if (identityStep) identityStep.hidden = true;
+		}
 		if (submit) submit.disabled = true;
 		say('');
 		const input: ServiceRequestInput = {

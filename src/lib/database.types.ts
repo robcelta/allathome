@@ -39,6 +39,37 @@ export type Database = {
         }
         Relationships: []
       }
+      customer_identity_documents: {
+        Row: {
+          created_at: string
+          document_number: string
+          document_path: string
+          document_type: string
+          updated_at: string
+          user_id: string
+          verified_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          document_number: string
+          document_path: string
+          document_type: string
+          updated_at?: string
+          user_id: string
+          verified_at?: string | null
+        }
+        Update: {
+          created_at?: string
+          document_number?: string
+          document_path?: string
+          document_type?: string
+          updated_at?: string
+          user_id?: string
+          verified_at?: string | null
+        }
+        Relationships: []
+      }
       messages: {
         Row: {
           body: string

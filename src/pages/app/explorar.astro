@@ -21,11 +21,11 @@ const selectedCity = Astro.url.searchParams.get('ciudad') ?? '';
 					<span class="catalog-count" data-catalog-count>Buscando profesionales…</span>
 				</header>
 				<form class="catalog-search" action="/app/explorar/" method="get" data-catalog-search>
-					<label class="field"><span>Servicio</span><select name="categoria" aria-label="Filtrar por servicio"><option value="">Todas las categorías</option>{serviceCategories.map((category) => <option value={category.slug} selected={selectedCategory === category.slug}>{category.name}</option>)}</select></label>
+					<label class="field"><span>Servicio</span><select name="categoria" aria-label="Filtrar por servicio" data-category-select><option value="">Todas las categorías</option>{serviceCategories.map((category) => <option value={category.slug} selected={selectedCategory === category.slug}>{category.name}</option>)}</select></label>
 					<label class="field"><span>Ciudad</span><input name="ciudad" type="search" value={selectedCity} placeholder="Escribe tu ciudad" autocomplete="address-level2" /></label>
 					<button class="button button--primary" type="submit">Buscar <span aria-hidden="true">⌕</span></button>
 				</form>
-				<nav class="catalog-categories" aria-label="Categorías populares">
+				<nav class="catalog-categories" aria-label="Categorías" data-category-nav>
 					<a class:list={['catalog-chip', { 'catalog-chip--active': !selectedCategory }]} href="/app/explorar/">Todas</a>
 					{serviceCategories.map((category) => (
 						<a class:list={['catalog-chip', { 'catalog-chip--active': selectedCategory === category.slug }]} href={`/app/explorar/?categoria=${category.slug}${selectedCity ? `&ciudad=${encodeURIComponent(selectedCity)}` : ''}`}>
@@ -33,13 +33,14 @@ const selectedCity = Astro.url.searchParams.get('ciudad') ?? '';
 						</a>
 					))}
 				</nav>
+				<nav class="catalog-categories catalog-subcategories" aria-label="Subcategorías" data-subcategory-nav hidden></nav>
 				<div class="catalog-result-heading"><div><span class="eyebrow" data-catalog-eyebrow>PERFILES APROBADOS</span><h2 data-catalog-title>Profesionales cerca de ti</h2></div><span class="result-location" data-catalog-location>{selectedCity ? `En ${selectedCity}` : 'Explora por categoría o ciudad'}</span></div>
 				<div class="demo-data-notice" data-demo-data-note hidden><span aria-hidden="true">✦</span><p><strong>Datos de demostración.</strong> Estos perfiles y trabajos son ficticios; no representan prestadores reales ni se guardan en Supabase.</p></div>
 				<div class="provider-grid" data-provider-grid aria-live="polite"></div>
 				<div class="catalog-empty" data-catalog-empty hidden>
 					<span class="catalog-empty__icon" aria-hidden="true">⌕</span>
 					<h3>Aún no hay profesionales publicados aquí.</h3>
-					<p>Solo mostramos perfiles aprobados. Prueba otra categoría o ciudad; agregaremos profesionales cuando completen la revisión.</p>
+					<p data-catalog-empty-text>Solo mostramos perfiles aprobados. Prueba otra categoría o ciudad; agregaremos profesionales cuando completen la revisión.</p>
 					<a class="button button--secondary" href="/app/explorar/">Ver todas las categorías <span aria-hidden="true">→</span></a>
 				</div>
 				<p class="catalog-error" data-catalog-error role="status" aria-live="polite"></p>
@@ -93,7 +94,92 @@ const selectedCity = Astro.url.searchParams.get('ciudad') ?? '';
 	const profileLabel = document.querySelector<HTMLElement>('[data-account-label]');
 	const selectedCategory = new URLSearchParams(window.location.search).get('categoria') ?? '';
 	const selectedCity = new URLSearchParams(window.location.search).get('ciudad')?.trim() ?? '';
-	const selectedService = serviceCategories.find((category) => category.slug === selectedCategory)?.name;
+	// "g:<subgrupo>" filters by subgroup; "s:<slug>" filters by a single service.
+	const selectedSub = new URLSearchParams(window.location.search).get('sub') ?? '';
+
+	type Category = { id: string; slug: string; name: string };
+	type CatalogService = { id: string; category_id: string; slug: string; name: string; subgroup: string | null };
+	// Static list is only the fallback (offline/demo); Supabase is the source of truth.
+	let categories: Category[] = serviceCategories.map((category) => ({ id: category.slug, slug: category.slug, name: category.name }));
+	let services: CatalogService[] = [];
+	const categoryIcons = new Map<string, string>(serviceCategories.map((category) => [category.slug, category.icon]));
+
+	function currentCategory() {
+		return categories.find((category) => category.slug === selectedCategory);
+	}
+
+	function catalogHref(category: string, sub = '') {
+		const params = new URLSearchParams();
+		if (category) params.set('categoria', category);
+		if (sub) params.set('sub', sub);
+		if (selectedCity) params.set('ciudad', selectedCity);
+		const query = params.toString();
+		return `/app/explorar/${query ? `?${query}` : ''}`;
+	}
+
+	function makeChip(label: string, href: string, active: boolean, icon?: string) {
+		const chip = document.createElement('a');
+		chip.className = `catalog-chip${active ? ' catalog-chip--active' : ''}`;
+		chip.href = href;
+		if (icon) {
+			const iconEl = document.createElement('span');
+			iconEl.setAttribute('aria-hidden', 'true');
+			iconEl.textContent = icon;
+			chip.append(iconEl);
+		}
+		chip.append(label);
+		return chip;
+	}
+
+	function renderTaxonomy() {
+		const select = document.querySelector<HTMLSelectElement>('[data-category-select]');
+		if (select) {
+			select.replaceChildren(new Option('Todas las categorías', ''));
+			for (const category of categories) select.append(new Option(category.name, category.slug, false, category.slug === selectedCategory));
+		}
+		const nav = document.querySelector<HTMLElement>('[data-category-nav]');
+		if (nav) {
+			nav.replaceChildren(makeChip('Todas', catalogHref(''), !selectedCategory));
+			for (const category of categories) nav.append(makeChip(category.name, catalogHref(category.slug), selectedCategory === category.slug, categoryIcons.get(category.slug) ?? '•'));
+		}
+		const subNav = document.querySelector<HTMLElement>('[data-subcategory-nav]');
+		const category = currentCategory();
+		if (!subNav) return;
+		const items = category ? services.filter((service) => service.category_id === category.id) : [];
+		if (!category || !items.length) { subNav.hidden = true; return; }
+		subNav.replaceChildren(makeChip(`Todo en ${category.name}`, catalogHref(category.slug), !selectedSub));
+		const seenGroups = new Set<string>();
+		for (const service of items) {
+			if (service.subgroup) {
+				if (seenGroups.has(service.subgroup)) continue;
+				seenGroups.add(service.subgroup);
+				const value = `g:${service.subgroup}`;
+				subNav.append(makeChip(service.subgroup, catalogHref(category.slug, value), selectedSub === value));
+			} else {
+				const value = `s:${service.slug}`;
+				subNav.append(makeChip(service.name, catalogHref(category.slug, value), selectedSub === value));
+			}
+		}
+		subNav.hidden = false;
+	}
+
+	async function loadTaxonomy() {
+		if (!client) return;
+		const [cats, svcs] = await Promise.all([
+			client.from('service_categories').select('id, slug, name').eq('is_active', true).order('sort_order'),
+			client.from('services').select('id, category_id, slug, name, subgroup').eq('is_active', true).order('sort_order'),
+		]);
+		if (!cats.error && cats.data?.length) {
+			categories = cats.data;
+			services = svcs.error ? [] : svcs.data ?? [];
+		}
+		renderTaxonomy();
+	}
+
+	function setEmptyMessage(text: string) {
+		const target = document.querySelector<HTMLElement>('[data-catalog-empty-text]');
+		if (target) target.textContent = text;
+	}
 
 	function setCount(count: number, isDemo = false) {
 		if (!countLabel) return;
@@ -226,6 +312,7 @@ const selectedCity = Astro.url.searchParams.get('ciudad') ?? '';
 		if (import.meta.env.DEV) {
 			const { demoProviderListings } = await import('../../data/demo-provider-listings');
 			const city = selectedCity.toLocaleLowerCase();
+			const selectedService = currentCategory()?.name;
 			const filtered = demoProviderListings.filter((provider) =>
 				(!selectedService || provider.service === selectedService) &&
 				(!city || provider.city.toLocaleLowerCase().includes(city))
@@ -239,11 +326,35 @@ const selectedCity = Astro.url.searchParams.get('ciudad') ?? '';
 	async function loadCatalog() {
 		if (!client || !grid || !errorMessage) return;
 		errorMessage.textContent = '';
+		const category = currentCategory();
 		let query = client.from('provider_listings')
 			.select('application_id, user_id, display_name, service, city, country, experience_years, availability, published_at')
 			.order('published_at', { ascending: false })
 			.limit(60);
-		if (selectedService) query = query.eq('service', selectedService);
+		if (category) {
+			const wanted = services.filter((service) =>
+				service.category_id === category.id &&
+				(!selectedSub ||
+					(selectedSub.startsWith('g:') && service.subgroup === selectedSub.slice(2)) ||
+					(selectedSub.startsWith('s:') && service.slug === selectedSub.slice(2)))
+			);
+			if (wanted.length) {
+				// Match by the services each provider actually offers, not by free text.
+				const { data: offers, error: offersError } = await client.from('provider_services')
+					.select('provider_user_id')
+					.eq('is_active', true)
+					.in('service_id', wanted.map((service) => service.id));
+				if (offersError) {
+					errorMessage.textContent = 'No pudimos cargar el catálogo. Inténtalo de nuevo en unos minutos.';
+					setCount(0);
+					if (emptyState) emptyState.hidden = true;
+					return;
+				}
+				query = query.in('user_id', [...new Set((offers ?? []).map((offer) => offer.provider_user_id))]);
+			} else {
+				query = query.eq('service', category.name);
+			}
+		}
 		if (selectedCity) query = query.ilike('city', `%${selectedCity}%`);
 		const { data, error } = await query;
 		if (error) {
@@ -257,6 +368,12 @@ const selectedCity = Astro.url.searchParams.get('ciudad') ?? '';
 			return;
 		}
 		const listings: ProviderCardData[] = data ?? [];
+		if (!listings.length) {
+			const where = selectedCity ? ` en ${selectedCity}` : '';
+			setEmptyMessage(category
+				? `Todavía no hay profesionales de ${category.name}${where}. Estamos incorporando prestadores; prueba otra subcategoría${selectedCity ? ', otra ciudad' : ''} o vuelve pronto.`
+				: `Todavía no hay profesionales publicados${where}. Estamos incorporando prestadores; vuelve pronto.`);
+		}
 		const ids = listings.map((item) => item.user_id).filter((id): id is string => Boolean(id));
 		if (ids.length) {
 			const [ratings, settings] = await Promise.all([
@@ -284,6 +401,7 @@ const selectedCity = Astro.url.searchParams.get('ciudad') ?? '';
 				if (content) content.hidden = false;
 				if (state) state.hidden = true;
 				applyMode(demoUser.user_metadata.intended_role === 'provider' ? 'provider' : 'customer', root, profileLabel);
+				renderTaxonomy();
 				await renderDemoProviders();
 			} else {
 				window.location.replace(`/login/?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
@@ -300,6 +418,7 @@ const selectedCity = Astro.url.searchParams.get('ciudad') ?? '';
 				if (content) content.hidden = false;
 				if (state) state.hidden = true;
 				applyMode(profile.role === 'provider' ? 'provider' : 'customer', root, profileLabel);
+				await loadTaxonomy();
 				await loadCatalog();
 			}
 		}
@@ -311,6 +430,7 @@ const selectedCity = Astro.url.searchParams.get('ciudad') ?? '';
 			if (content) content.hidden = false;
 			if (state) state.hidden = true;
 			applyMode(demoUser.user_metadata.intended_role === 'provider' ? 'provider' : 'customer', root, profileLabel);
+			renderTaxonomy();
 			await renderDemoProviders();
 		}
 	} else if (state) {

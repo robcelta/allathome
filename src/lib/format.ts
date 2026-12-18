@@ -22,6 +22,7 @@ export const slotHours: Record<string, string> = { Mañana: '09:00', Tarde: '15:
 export function friendlyDbError(message: string | undefined): string {
 	const text = message ?? '';
 	if (text.includes('contact_info_blocked')) return 'No puedes compartir correos, teléfonos, enlaces ni redes sociales en el chat.';
+	if (text.includes('identity_document_required')) return 'Necesitamos tu documento de identidad para enviar la solicitud. Adjúntalo e inténtalo de nuevo.';
 	if (text.includes('scheduled_in_past')) return 'Elige una fecha y un horario futuros.';
 	if (text.includes('service_not_offered')) return 'Este profesional ya no ofrece ese servicio.';
 	if (text.includes('provider_not_available')) return 'Este profesional no está disponible en este momento.';
