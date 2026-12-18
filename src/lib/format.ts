@@ -32,3 +32,26 @@ export function friendlyDbError(message: string | undefined): string {
 	if (text.includes('request_not_reviewable') || text.includes('duplicate key')) return 'Solo puedes reseñar una vez cada servicio completado.';
 	return 'No pudimos completar la acción. Inténtalo de nuevo.';
 }
+
+/** Maps Supabase Auth errors (English) to friendly Spanish text. */
+export function friendlyAuthError(message: string | undefined, fallback = 'No pudimos completar la solicitud. Inténtalo de nuevo.'): string {
+	const text = (message ?? '').toLowerCase();
+	if (text.includes('invalid login credentials')) return 'El correo o la contraseña no son correctos.';
+	if (text.includes('email not confirmed')) return 'Aún no confirmaste tu correo. Revisa tu bandeja de entrada y el spam.';
+	if (text.includes('already registered') || text.includes('already been registered')) return 'Ya existe una cuenta con este correo. Prueba ingresar.';
+	if (text.includes('password should be at least') || text.includes('weak password')) return 'La contraseña es muy débil. Usa al menos 8 caracteres, mejor si mezclas letras y números.';
+	if (text.includes('same password') || text.includes('different from the old')) return 'Elige una contraseña distinta a la anterior.';
+	if (text.includes('rate limit') || text.includes('too many') || text.includes('security purposes')) return 'Has hecho demasiados intentos. Espera unos minutos e inténtalo de nuevo.';
+	if (text.includes('failed to fetch') || text.includes('network')) return 'No hay conexión. Revisa tu internet e inténtalo de nuevo.';
+	if (text.includes('invalid email') || text.includes('unable to validate email')) return 'Revisa el formato del correo electrónico.';
+	return fallback;
+}
+
+/** Friendly text for any thrown value: Supabase/network errors are translated, our own Spanish errors pass through. */
+export function describeAuthError(error: unknown, fallback?: string): string {
+	if (error instanceof Error) {
+		const external = /^(Auth|Postgrest|Storage)/.test(error.name) || error instanceof TypeError;
+		return external ? friendlyAuthError(error.message, fallback) : error.message;
+	}
+	return friendlyAuthError(undefined, fallback);
+}
