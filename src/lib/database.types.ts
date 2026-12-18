@@ -637,6 +637,28 @@ export type Database = {
       }
     }
     Functions: {
+      admin_list_provider_applications: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          id: string
+          created_at: string
+          full_name: string
+          email: string
+          phone: string
+          service: string
+          experience_years: string
+          city: string | null
+          country: string | null
+          id_number: string
+          id_document_path: string | null
+          status: string
+          has_account: boolean
+        }[]
+      }
+      admin_review_provider_application: {
+        Args: { p_id: string; p_status: string }
+        Returns: string
+      }
       cancel_service_request: {
         Args: { p_request_id: string }
         Returns: number

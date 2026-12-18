@@ -1,0 +1,157 @@
+---
+import AppSidebar from '../../components/AppSidebar.astro';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+---
+
+<BaseLayout title="Revisión de prestadores" description="Aprueba o rechaza solicitudes de prestadores.">
+	<main class="app-shell" data-admin-root>
+		<AppSidebar active="dashboard" />
+		<section class="app-main">
+			<div class="app-topbar">
+				<a class="mobile-brand" href="/app/"><span class="brand__mark" aria-hidden="true"><img src="/assets/allathome-logo.png" alt="" /></span><strong>allathome</strong></a>
+				<div class="app-topbar__right"><span class="account-chip"><span class="account-chip__dot"></span><span>Administración</span></span><button class="button button--quiet button--small" type="button" data-signout>Salir</button></div>
+			</div>
+			<div class="requests-content" data-admin-content hidden>
+				<header class="requests-heading"><div><span class="eyebrow">ADMINISTRACIÓN</span><h1>Revisión de prestadores</h1><p>Aprueba para publicar el perfil en el catálogo. Solo se puede aprobar a quien ya tiene cuenta: sin cuenta no podría recibir solicitudes.</p></div></header>
+				<nav class="catalog-categories" aria-label="Filtrar por estado" data-admin-filters></nav>
+				<p class="catalog-error" data-admin-message role="status" aria-live="polite"></p>
+				<div class="request-list" data-admin-list></div>
+				<div class="catalog-empty" data-admin-empty hidden><span class="catalog-empty__icon" aria-hidden="true">✓</span><h3>No hay solicitudes en este estado.</h3></div>
+			</div>
+			<div class="app-state-message" data-admin-state role="status" aria-live="polite">Verificando tu sesión…</div>
+		</section>
+	</main>
+</BaseLayout>
+
+<script>
+	import { getSupabaseClient } from '../../lib/supabase';
+
+	type Application = {
+		id: string; created_at: string; full_name: string; email: string; phone: string; service: string;
+		experience_years: string; city: string | null; country: string | null; id_number: string;
+		id_document_path: string | null; status: string; has_account: boolean;
+	};
+	const statusLabels: Record<string, string> = { pending: 'Pendientes', approved: 'Aprobadas', rejected: 'Rechazadas' };
+
+	const client = getSupabaseClient();
+	const content = document.querySelector<HTMLElement>('[data-admin-content]');
+	const state = document.querySelector<HTMLElement>('[data-admin-state]');
+	const list = document.querySelector<HTMLElement>('[data-admin-list]');
+	const empty = document.querySelector<HTMLElement>('[data-admin-empty]');
+	const filters = document.querySelector<HTMLElement>('[data-admin-filters]');
+	const message = document.querySelector<HTMLElement>('[data-admin-message]');
+	let applications: Application[] = [];
+	let filter = 'pending';
+
+	function say(text: string) { if (message) message.textContent = text; }
+
+	function button(label: string, primary: boolean, onClick: () => void) {
+		const element = document.createElement('button');
+		element.type = 'button';
+		element.className = primary ? 'button button--primary button--small' : 'button button--quiet button--small';
+		element.textContent = label;
+		element.addEventListener('click', onClick);
+		return element;
+	}
+
+	async function review(application: Application, status: 'approved' | 'rejected') {
+		if (!client) return;
+		const question = status === 'approved'
+			? `¿Aprobar a ${application.full_name}? Su perfil se publicará en el catálogo.`
+			: `¿Rechazar la solicitud de ${application.full_name}?`;
+		if (!window.confirm(question)) return;
+		say('');
+		const { error } = await client.rpc('admin_review_provider_application', { p_id: application.id, p_status: status });
+		if (error) {
+			say(error.message.includes('application_without_account')
+				? 'Esta persona aún no tiene cuenta. Pídele que se registre antes de aprobarla.'
+				: 'No pudimos actualizar la solicitud. Inténtalo de nuevo.');
+			return;
+		}
+		application.status = status;
+		render();
+	}
+
+	async function openDocument(path: string) {
+		if (!client) return;
+		const { data, error } = await client.storage.from('provider-documents').createSignedUrl(path, 60);
+		if (error || !data?.signedUrl) { say('No pudimos abrir el documento.'); return; }
+		window.open(data.signedUrl, '_blank', 'noopener');
+	}
+
+	function render() {
+		if (!list || !empty || !filters) return;
+		filters.replaceChildren();
+		for (const [key, label] of Object.entries(statusLabels)) {
+			const count = applications.filter((item) => item.status === key).length;
+			const chip = document.createElement('a');
+			chip.href = '#';
+			chip.className = `catalog-chip${filter === key ? ' catalog-chip--active' : ''}`;
+			chip.textContent = `${label} (${count})`;
+			chip.addEventListener('click', (event) => { event.preventDefault(); filter = key; render(); });
+			filters.append(chip);
+		}
+		const items = applications.filter((item) => item.status === filter);
+		list.replaceChildren();
+		empty.hidden = items.length > 0;
+		for (const application of items) {
+			const card = document.createElement('article');
+			card.className = 'request-card';
+			const top = document.createElement('div');
+			top.className = 'request-card__top';
+			const heading = document.createElement('div');
+			const service = document.createElement('span');
+			service.className = 'provider-card__service';
+			service.textContent = application.service;
+			const title = document.createElement('h2');
+			title.textContent = application.full_name.trim();
+			heading.append(service, title);
+			const pill = document.createElement('span');
+			pill.className = `status-pill ${application.status === 'pending' ? 'status-pill--pending' : application.status === 'rejected' ? 'status-pill--rejected' : ''}`;
+			pill.textContent = application.has_account ? 'Con cuenta' : 'Sin cuenta';
+			top.append(heading, pill);
+			const details = document.createElement('div');
+			details.className = 'request-card__details';
+			for (const text of [
+				[application.city, application.country].filter(Boolean).join(', ') || 'Ciudad sin indicar',
+				application.experience_years,
+				application.email,
+				application.phone,
+				`Documento: ${application.id_number}`,
+				new Date(application.created_at).toLocaleDateString('es-AR'),
+			]) {
+				const item = document.createElement('span');
+				item.textContent = text;
+				details.append(item);
+			}
+			const actions = document.createElement('div');
+			actions.className = 'request-card__actions';
+			if (application.id_document_path) actions.append(button('Ver documento', false, () => openDocument(application.id_document_path as string)));
+			if (application.status !== 'approved') actions.append(button('Aprobar', true, () => review(application, 'approved')));
+			if (application.status !== 'rejected') actions.append(button('Rechazar', false, () => review(application, 'rejected')));
+			card.append(top, details, actions);
+			list.append(card);
+		}
+	}
+
+	async function start() {
+		if (!client) { if (state) state.textContent = 'Configura Supabase en .env para usar esta página.'; return; }
+		const { data: { session } } = await client.auth.getSession();
+		if (!session) { window.location.replace('/login/?next=/app/admin/'); return; }
+		const { data, error } = await client.rpc('admin_list_provider_applications');
+		if (error) {
+			if (state) state.textContent = error.message.includes('not_admin') ? 'No tienes permiso para ver esta página.' : 'No pudimos cargar las solicitudes. Recarga la página.';
+			return;
+		}
+		applications = (data ?? []) as Application[];
+		render();
+		if (content) content.hidden = false;
+		if (state) state.hidden = true;
+	}
+	await start();
+
+	document.querySelector<HTMLButtonElement>('[data-signout]')?.addEventListener('click', async () => {
+		if (client) await client.auth.signOut();
+		window.location.assign('/');
+	});
+</script>
