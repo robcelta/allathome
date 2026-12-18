@@ -14,7 +14,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 					<p>Usa al menos 8 caracteres para proteger tu cuenta.</p>
 				</div>
 				<form class="auth-form" data-password-form novalidate>
-					<label class="field"><span>Nueva contraseña</span><input name="password" type="password" autocomplete="new-password" minlength="8" required placeholder="Mínimo 8 caracteres" /></label>
+					<label class="field"><span>Nueva contraseña</span><span class="password-field"><input name="password" type="password" autocomplete="new-password" minlength="8" required placeholder="Mínimo 8 caracteres" /><button class="password-toggle" type="button" data-password-toggle aria-label="Mostrar contraseña" aria-pressed="false">Mostrar</button></span></label>
 					<label class="field"><span>Repite la contraseña</span><input name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required placeholder="Escríbela nuevamente" /></label>
 					<p class="form-message" data-password-message role="status" aria-live="polite"></p>
 					<button class="button button--primary button--full" type="submit">Guardar contraseña <span aria-hidden="true">→</span></button>
@@ -33,6 +33,18 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 	const form = document.querySelector<HTMLFormElement>('[data-password-form]');
 	const message = form?.querySelector<HTMLElement>('[data-password-message]');
 	let recoverySessionReady = false;
+
+	document.querySelectorAll<HTMLButtonElement>('[data-password-toggle]').forEach((toggle) => {
+		const input = toggle.parentElement?.querySelector<HTMLInputElement>('input');
+		toggle.addEventListener('click', () => {
+			if (!input) return;
+			const show = input.type === 'password';
+			input.type = show ? 'text' : 'password';
+			toggle.textContent = show ? 'Ocultar' : 'Mostrar';
+			toggle.setAttribute('aria-label', show ? 'Ocultar contraseña' : 'Mostrar contraseña');
+			toggle.setAttribute('aria-pressed', String(show));
+		});
+	});
 
 	if (!client) {
 		if (message) {
@@ -72,9 +84,10 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 		try {
 			const { error } = await client.auth.updateUser({ password });
 			if (error) throw error;
-			message.textContent = 'Contraseña actualizada. Ya puedes ingresar.';
+			message.textContent = 'Contraseña actualizada. Te llevamos a tu cuenta…';
 			message.classList.add('form-message--success');
 			form.reset();
+			window.setTimeout(() => window.location.assign('/app/'), 1600);
 		} catch (error) {
 			message.textContent = describeAuthError(error, 'No pudimos actualizar la contraseña.');
 			message.classList.add('form-message--error');
