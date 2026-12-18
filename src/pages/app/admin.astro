@@ -25,6 +25,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 
 <script>
 	import { getSupabaseClient } from '../../lib/supabase';
+	import { confirmDialog } from '../../lib/confirm-dialog';
 
 	type Application = {
 		id: string; created_at: string; full_name: string; email: string; phone: string; service: string;
@@ -56,10 +57,11 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 
 	async function review(application: Application, status: 'approved' | 'rejected') {
 		if (!client) return;
-		const question = status === 'approved'
-			? `¿Aprobar a ${application.full_name}? Su perfil se publicará en el catálogo.`
-			: `¿Rechazar la solicitud de ${application.full_name}?`;
-		if (!window.confirm(question)) return;
+		const approving = status === 'approved';
+		const accepted = await confirmDialog(approving
+			? { title: 'Aprobar prestador', message: `¿Aprobar a ${application.full_name}? Su perfil se publicará en el catálogo.`, confirmLabel: 'Aprobar' }
+			: { title: 'Rechazar solicitud', message: `¿Rechazar la solicitud de ${application.full_name}?`, confirmLabel: 'Rechazar', tone: 'danger' });
+		if (!accepted) return;
 		say('');
 		const { error } = await client.rpc('admin_review_provider_application', { p_id: application.id, p_status: status });
 		if (error) {

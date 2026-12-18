@@ -58,6 +58,14 @@ h1, h2, h3, .brand__name { font-family: Sora, 'DM Sans', sans-serif; }
 .button--primary:hover { background: var(--aah-blue-dark); box-shadow: 0 10px 25px rgb(19 124 203 / 25%); }
 .button--secondary { border-color: #dbeafe; background: #eef4ff; color: var(--aah-blue-dark); }
 .button--secondary:hover { border-color: #93c5fd; background: #e4efff; }
+.button--danger { background: #d64545; color: #fff; }
+.button--danger:hover { background: #bf3535; }
+.confirm-dialog { width: min(100% - 40px, 400px); padding: 26px; border: 0; border-radius: 16px; background: #fff; color: var(--aah-ink); box-shadow: 0 24px 60px rgb(15 27 45 / 28%); }
+.confirm-dialog::backdrop { background: rgb(15 27 45 / 45%); backdrop-filter: blur(2px); }
+.confirm-dialog h2 { font-size: 18px; letter-spacing: -.03em; }
+.confirm-dialog p { margin-top: 10px; color: #64748b; font-size: 14px; line-height: 1.55; }
+.confirm-dialog__actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 24px; }
+.confirm-dialog__actions .button { min-height: 42px; }
 .button--quiet { border-color: transparent; background: transparent; color: #475569; }
 .button--quiet:hover { background: #f0f4f8; color: var(--aah-ink); }
 .button--cream { background: var(--aah-cream); color: var(--aah-ink); box-shadow: 0 9px 25px rgb(0 0 0 / 12%); }

@@ -30,6 +30,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 
 <script>
 	import { getSupabaseClient } from '../../lib/supabase';
+	import { confirmDialog } from '../../lib/confirm-dialog';
 	import { getDemoUser, isDemoAuthAvailable, signOutDemo } from '../../lib/demo-auth';
 	import { initModeSwitch, resolveActiveMode, type AppMode } from '../../lib/roles';
 	import { formatPrice, friendlyDbError, requestStatusLabels } from '../../lib/format';
@@ -378,7 +379,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 				const { error } = await client.rpc('complete_service_request', { p_request_id: id });
 				if (error) throw error;
 			} else if (action === 'no-show') {
-				if (!window.confirm('¿Confirmas que el profesional no se presentó?')) { button.disabled = false; return; }
+				if (!(await confirmDialog({ title: 'Reportar ausencia', message: '¿Confirmas que el profesional no se presentó?', confirmLabel: 'Sí, no se presentó', tone: 'danger' }))) { button.disabled = false; return; }
 				const { error } = await client.rpc('report_provider_no_show', { p_request_id: id });
 				if (error) throw error;
 			} else if (action === 'cancel') {
@@ -386,7 +387,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 				const warning = pct > 0
 					? `Cancelar ahora aplica una penalidad del ${pct}% según la política vigente. ¿Quieres continuar?`
 					: '¿Cancelar esta solicitud?';
-				if (!window.confirm(warning)) { button.disabled = false; return; }
+				if (!(await confirmDialog({ title: 'Cancelar solicitud', message: warning, confirmLabel: 'Sí, cancelar', cancelLabel: 'Volver', tone: 'danger' }))) { button.disabled = false; return; }
 				const { error } = await client.rpc('cancel_service_request', { p_request_id: id });
 				if (error) throw error;
 			}
